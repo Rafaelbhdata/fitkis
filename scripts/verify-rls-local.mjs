@@ -226,6 +226,17 @@ async function main() {
   const { data: emb, error: eEmb } = await A.client.from('practitioner_patients')
     .select('id, status, practitioners ( id, display_name, clinic_name, specialty, address )').eq('patient_id', A.id).eq('status', 'active').maybeSingle()
   check('paciente vinculado: embed practitioner_patients → practitioners (useActivePractitioner)', !!emb?.practitioners && !eEmb, eEmb?.message)
+  // Invitación PENDIENTE (bandeja de /api/invitations): el paciente ve al profesional que lo invitó.
+  await admin.from('practitioner_patients').insert({ practitioner_id: pracQ.id, patient_id: B.id, status: 'pending' })
+  const { data: inv, error: eInv } = await B.client.from('practitioner_patients')
+    .select('id, status, practitioners ( id, display_name, clinic_name, specialty, address )').eq('patient_id', B.id).eq('status', 'pending')
+  check('invitación pendiente: el paciente ve al profesional que lo invitó (/api/invitations)', !eInv && inv?.[0]?.practitioners?.id === pracQ.id, eInv?.message)
+  await B.client.from('daily_checkins').insert({ user_id: B.id, date: today, energy: 4 })
+  const ownB = await selectCount(B.client, 'daily_checkins', (q) => q.eq('user_id', B.id))
+  const pendingRead = ownB.count === 1
+    ? await selectCount(Q.client, 'daily_checkins', (q) => q.eq('user_id', B.id))
+    : { count: -1 }
+  check('invitación pendiente: el profesional aún NO lee datos del paciente', pendingRead.count === 0, `filas=${pendingRead.count}`)
   const { data: bPrac } = await B.client.from('practitioners').select('id').eq('id', pracP.id).maybeSingle()
   check('atleta NO vinculado NO lee la fila de practitioners', !bPrac)
   const { data: pOwn } = await P.client.from('practitioners').select('id, license_number').eq('user_id', P.id).maybeSingle()
