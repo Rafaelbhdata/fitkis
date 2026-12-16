@@ -1,0 +1,92 @@
+SET
+== 043: columnas que agregaria si faltan (esperado: todas existen -> no-op)
+       t       |             c              |          tipo_en_prod          
+---------------+----------------------------+--------------------------------
+ user_profiles | birth_date                 | date/date
+ user_profiles | diet_type_other            | text/text
+ user_profiles | gender                     | text/text
+ user_profiles | goal_baseline_body_fat_pct | numeric/numeric
+ user_profiles | goal_baseline_muscle_kg    | numeric/numeric
+ user_profiles | goal_baseline_weight_kg    | numeric/numeric
+ user_profiles | goal_bmi                   | numeric/numeric
+ user_profiles | goal_body_fat_pct          | numeric/numeric
+ user_profiles | goal_fat_mass_kg           | numeric/numeric
+ user_profiles | goal_muscle_kg             | numeric/numeric
+ user_profiles | goal_type                  | USER-DEFINED/patient_goal_type
+ user_profiles | gym_injuries_other         | text/text
+ user_profiles | tier                       | text/text
+ weight_logs   | body_fat_mass_kg           | numeric/numeric
+ weight_logs   | body_fat_percentage        | numeric/numeric
+ weight_logs   | muscle_mass_kg             | numeric/numeric
+(16 rows)
+
+             objeto              | existe 
+---------------------------------+--------
+ enum patient_goal_type          | t
+ notification_prefs              | t
+ get_practitioner_patients(uuid) | t
+ favorite_meals.meal nullable    | t
+ food_logs CHECK sobre meal      | t
+(5 rows)
+
+== 044-047: columnas nuevas (esperado: NINGUNA existe)
+ table_name | column_name 
+------------+-------------
+(0 rows)
+
+== objetos que crean 044-048 (esperado: ninguno existe)
+                  o                  | existe 
+-------------------------------------+--------
+ a360_touch_updated_at()             | f
+ food_logs_entry_id_fkey             | f
+ gym_sessions_routine_type_len_check | f
+ idx_food_logs_entry                 | f
+(4 rows)
+
+== referencias que necesitan 044-048 (esperado: true)
+                     r                     | ok 
+-------------------------------------------+----
+ is_practitioner_of(uuid)                  | t
+ practitioners.id PK                       | t
+ routine_blueprints.template_key PK/UNIQUE | t
+ food_logs.user_id existe                  | t
+ journal_entries existe                    | t
+ session_sets existe                       | t
+(6 rows)
+
+== 047: datos de gym_sessions.routine_type contra el CHECK nuevo (1..64)
+ routine_type | count | min | max 
+--------------+-------+-----+-----
+ lower_a      |     1 |   7 |   7
+ lower_b      |     1 |   7 |   7
+ upper_a      |     1 |   7 |   7
+(3 rows)
+
+== bloqueos / transacciones largas abiertas ahora
+ tx_mas_de_1min | idle_in_tx 
+----------------+------------
+              0 |          0
+(1 row)
+
+ statement_timeout 
+-------------------
+ 2min
+(1 row)
+
+ lock_timeout 
+--------------
+ 0
+(1 row)
+
+SET
+ grupos_duplicados | filas_en_duplicados 
+-------------------+---------------------
+                 3 |                   6
+(1 row)
+
+         indexname         |                                           indexdef                                            
+---------------------------+-----------------------------------------------------------------------------------------------
+ weight_logs_pkey          | CREATE UNIQUE INDEX weight_logs_pkey ON public.weight_logs USING btree (id)
+ idx_weight_logs_user_date | CREATE INDEX idx_weight_logs_user_date ON public.weight_logs USING btree (user_id, date DESC)
+(2 rows)
+

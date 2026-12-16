@@ -1,0 +1,1 @@
+psql:<stdin>:44: NOTICE:  trigger "trg_daily_checkins_updated_at" for relation "public.daily_checkins" does not exist, skipping

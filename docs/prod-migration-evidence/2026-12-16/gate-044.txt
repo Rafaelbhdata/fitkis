@@ -1,0 +1,11 @@
+SET
+ column_name | is_nullable | column_default 
+-------------+-------------+----------------
+ entry_id    | YES         | 
+(1 row)
+
+         conname         | confmatchtype |                                  pg_get_constraintdef                                  
+-------------------------+---------------+----------------------------------------------------------------------------------------
+ food_logs_entry_id_fkey | s             | FOREIGN KEY (entry_id, user_id) REFERENCES food_entries(id, user_id) ON DELETE CASCADE
+(1 row)
+

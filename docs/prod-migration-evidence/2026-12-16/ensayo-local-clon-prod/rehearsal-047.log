@@ -1,0 +1,1 @@
+psql:<stdin>:45: NOTICE:  Eliminando CHECK legacy de gym_sessions: gym_sessions_routine_type_check

@@ -1,0 +1,15 @@
+psql:<stdin>:63: NOTICE:  column "goal_type" of relation "user_profiles" already exists, skipping
+psql:<stdin>:63: NOTICE:  column "goal_body_fat_pct" of relation "user_profiles" already exists, skipping
+psql:<stdin>:63: NOTICE:  column "goal_muscle_kg" of relation "user_profiles" already exists, skipping
+psql:<stdin>:63: NOTICE:  column "goal_baseline_weight_kg" of relation "user_profiles" already exists, skipping
+psql:<stdin>:63: NOTICE:  column "goal_baseline_body_fat_pct" of relation "user_profiles" already exists, skipping
+psql:<stdin>:63: NOTICE:  column "goal_baseline_muscle_kg" of relation "user_profiles" already exists, skipping
+psql:<stdin>:63: NOTICE:  column "goal_bmi" of relation "user_profiles" already exists, skipping
+psql:<stdin>:63: NOTICE:  column "goal_fat_mass_kg" of relation "user_profiles" already exists, skipping
+psql:<stdin>:63: NOTICE:  column "birth_date" of relation "user_profiles" already exists, skipping
+psql:<stdin>:63: NOTICE:  column "gender" of relation "user_profiles" already exists, skipping
+psql:<stdin>:63: NOTICE:  column "diet_type_other" of relation "user_profiles" already exists, skipping
+psql:<stdin>:63: NOTICE:  column "gym_injuries_other" of relation "user_profiles" already exists, skipping
+psql:<stdin>:71: NOTICE:  column "muscle_mass_kg" of relation "weight_logs" already exists, skipping
+psql:<stdin>:71: NOTICE:  column "body_fat_mass_kg" of relation "weight_logs" already exists, skipping
+psql:<stdin>:71: NOTICE:  column "body_fat_percentage" of relation "weight_logs" already exists, skipping

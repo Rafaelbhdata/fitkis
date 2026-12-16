@@ -1,0 +1,11 @@
+SET
+CREATE TABLE
+CREATE INDEX
+psql:<stdin>:28: NOTICE:  trigger "trg_athlete_assessments_updated_at" for relation "public.athlete_assessments" does not exist, skipping
+DROP TRIGGER
+CREATE TRIGGER
+ALTER TABLE
+DO
+DO
+ALTER TABLE
+-- supabase/migrations/046_assessment.sql sha256=2be9ed1927c932f1a7a78d36ff22b95cb922792b2f92809e1fd5e9340b44d06a psql_rc=0 (lock_timeout=10s, --single-transaction, ON_ERROR_STOP=1)

@@ -1,0 +1,1 @@
+psql:<stdin>:28: NOTICE:  trigger "trg_athlete_assessments_updated_at" for relation "public.athlete_assessments" does not exist, skipping

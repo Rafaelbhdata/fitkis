@@ -1,0 +1,14 @@
+inicio backup 2026-12-15 20:27:48 CSTM
+Dumping roles from remote database...
+Dumped schema to C:\Users\Rafae\fitkis-backups\20261215-2023-prod-pre043\roles.sql.
+A new version of Supabase CLI is available: v3.6.0 (currently installed v2.104.0)
+We recommend updating regularly for new features and bug fixes: https://supabase.com/docs/guides/cli/getting-started#updating-the-supabase-cli
+Dumping schemas from remote database...
+Dumped schema to C:\Users\Rafae\fitkis-backups\20261215-2023-prod-pre043\schema.sql.
+A new version of Supabase CLI is available: v3.6.0 (currently installed v2.104.0)
+We recommend updating regularly for new features and bug fixes: https://supabase.com/docs/guides/cli/getting-started#updating-the-supabase-cli
+Dumping data from remote database...
+Dumped schema to C:\Users\Rafae\fitkis-backups\20261215-2023-prod-pre043\data.sql.
+A new version of Supabase CLI is available: v3.6.0 (currently installed v2.104.0)
+We recommend updating regularly for new features and bug fixes: https://supabase.com/docs/guides/cli/getting-started#updating-the-supabase-cli
+fin dumps 2026-12-15 20:28:32 CSTM

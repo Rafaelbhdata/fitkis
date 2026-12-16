@@ -1,0 +1,13 @@
+SET
+CREATE TABLE
+CREATE INDEX
+ALTER TABLE
+DO
+DO
+ALTER TABLE
+DO
+CREATE INDEX
+ALTER TABLE
+COMMENT
+COMMENT
+-- supabase/migrations/044_nutrition_entries_targets.sql sha256=c2940f8f251cd4797f5b97ee3fea4a8b1e5803fe9c51da0ada01920a5431dc69 psql_rc=0 (lock_timeout=10s, --single-transaction, ON_ERROR_STOP=1)

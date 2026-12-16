@@ -1,0 +1,19 @@
+SET
+CREATE TABLE
+CREATE INDEX
+psql:<stdin>:21: NOTICE:  trigger "trg_coach_conversations_updated_at" for relation "public.coach_conversations" does not exist, skipping
+DROP TRIGGER
+CREATE TRIGGER
+ALTER TABLE
+DO
+CREATE TABLE
+CREATE INDEX
+ALTER TABLE
+DO
+CREATE TABLE
+CREATE INDEX
+ALTER TABLE
+DO
+DO
+DO
+-- supabase/migrations/048_coach_conversations.sql sha256=109a120a44a3e42d4f163fd13ac16655ae2b72d601047d352def26ac34f9ecd6 psql_rc=0 (lock_timeout=10s, --single-transaction, ON_ERROR_STOP=1)

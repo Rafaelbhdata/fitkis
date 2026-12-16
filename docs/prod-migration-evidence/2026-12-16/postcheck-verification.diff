@@ -1,0 +1,192 @@
+4,6d3
+< psql:<stdin>:13: ERROR:  relation "supabase_migrations.schema_migrations" does not exist
+< LINE 1: SELECT version, name FROM supabase_migrations.schema_migrati...
+<                                   ^
+11,13c8,13
+<             tabla            |                 conname                 |                                                                    definicion                                                                    
+< -----------------------------+-----------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------------------
+<  gym_sessions                | gym_sessions_routine_type_check         | CHECK ((routine_type = ANY (ARRAY['upper_a'::text, 'upper_b'::text, 'lower_a'::text, 'lower_b'::text])))
+---
+> psql:<stdin>:13: ERROR:  relation "supabase_migrations.schema_migrations" does not exist
+> LINE 1: SELECT version, name FROM supabase_migrations.schema_migrati...
+>                                   ^
+>             tabla            |                 conname                 |                                                                              definicion                                                                              
+> -----------------------------+-----------------------------------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+>  gym_sessions                | gym_sessions_routine_type_len_check     | CHECK (((char_length(routine_type) >= 1) AND (char_length(routine_type) <= 64)))
+14a15,17
+>  session_sets                | session_sets_rir_check                  | CHECK (((rir >= 0) AND (rir <= 10)))
+>  session_sets                | session_sets_rpe_check                  | CHECK (((rpe >= (1)::numeric) AND (rpe <= (10)::numeric)))
+>  session_sets                | session_sets_unit_check                 | CHECK ((unit = ANY (ARRAY['lb'::text, 'kg'::text])))
+18a22
+>  journal_entries             | journal_entries_kind_check              | CHECK ((kind = ANY (ARRAY['morning'::text, 'evening'::text, 'free'::text])))
+19a24
+>  user_profiles               | user_profiles_activity_level_check      | CHECK ((activity_level = ANY (ARRAY['sedentary'::text, 'light'::text, 'moderate'::text, 'active'::text, 'very_active'::text])))
+26a32
+>  user_profiles               | user_profiles_hydration_target_ml_check | CHECK (((hydration_target_ml IS NULL) OR ((hydration_target_ml > 0) AND (hydration_target_ml <= 10000))))
+28a35,42
+>  user_profiles               | user_profiles_units_check               | CHECK ((units = ANY (ARRAY['metric'::text, 'imperial'::text])))
+>  diet_configs                | diet_configs_carbs_g_target_check       | CHECK (((carbs_g_target IS NULL) OR (carbs_g_target >= (0)::numeric)))
+>  diet_configs                | diet_configs_fat_g_target_check         | CHECK (((fat_g_target IS NULL) OR (fat_g_target >= (0)::numeric)))
+>  diet_configs                | diet_configs_fiber_g_target_check       | CHECK (((fiber_g_target IS NULL) OR (fiber_g_target >= (0)::numeric)))
+>  diet_configs                | diet_configs_kcal_target_check          | CHECK (((kcal_target IS NULL) OR (kcal_target >= (0)::numeric)))
+>  diet_configs                | diet_configs_plan_mode_check            | CHECK ((plan_mode = ANY (ARRAY['equivalents'::text, 'macros'::text, 'both'::text])))
+>  diet_configs                | diet_configs_protein_g_target_check     | CHECK (((protein_g_target IS NULL) OR (protein_g_target >= (0)::numeric)))
+>  diet_configs                | diet_configs_target_source_check        | CHECK ((target_source = ANY (ARRAY['professional'::text, 'auto'::text, 'user'::text])))
+42c56,96
+< (29 rows)
+---
+>  food_entries                | food_entries_carbs_g_check              | CHECK (((carbs_g IS NULL) OR (carbs_g >= (0)::numeric)))
+>  food_entries                | food_entries_estimation_method_check    | CHECK ((estimation_method = ANY (ARRAY['label'::text, 'database'::text, 'smae_average'::text, 'ai_estimate'::text, 'user'::text])))
+>  food_entries                | food_entries_fat_g_check                | CHECK (((fat_g IS NULL) OR (fat_g >= (0)::numeric)))
+>  food_entries                | food_entries_fiber_g_check              | CHECK (((fiber_g IS NULL) OR (fiber_g >= (0)::numeric)))
+>  food_entries                | food_entries_grams_check                | CHECK (((grams IS NULL) OR (grams >= (0)::numeric)))
+>  food_entries                | food_entries_kcal_check                 | CHECK (((kcal IS NULL) OR (kcal >= (0)::numeric)))
+>  food_entries                | food_entries_meal_check                 | CHECK ((meal = ANY (ARRAY['desayuno'::text, 'snack1'::text, 'comida'::text, 'snack2'::text, 'cena'::text, 'snack3'::text])))
+>  food_entries                | food_entries_name_check                 | CHECK (((char_length(name) >= 1) AND (char_length(name) <= 200)))
+>  food_entries                | food_entries_protein_g_check            | CHECK (((protein_g IS NULL) OR (protein_g >= (0)::numeric)))
+>  food_entries                | food_entries_servings_check             | CHECK ((servings > (0)::numeric))
+>  food_entries                | food_entries_source_check               | CHECK ((source = ANY (ARRAY['smae'::text, 'fatsecret'::text, 'barcode'::text, 'plate_ai'::text, 'custom'::text, 'manual'::text, 'coach'::text, 'favorite'::text])))
+>  daily_checkins              | daily_checkins_energy_check             | CHECK (((energy >= 1) AND (energy <= 5)))
+>  daily_checkins              | daily_checkins_fatigue_check            | CHECK (((fatigue >= 1) AND (fatigue <= 5)))
+>  daily_checkins              | daily_checkins_mood_check               | CHECK (((mood >= 1) AND (mood <= 5)))
+>  daily_checkins              | daily_checkins_notes_check              | CHECK (((notes IS NULL) OR (char_length(notes) <= 2000)))
+>  daily_checkins              | daily_checkins_recovery_check           | CHECK (((recovery >= 1) AND (recovery <= 5)))
+>  daily_checkins              | daily_checkins_sleep_hours_check        | CHECK (((sleep_hours >= (0)::numeric) AND (sleep_hours <= (24)::numeric)))
+>  daily_checkins              | daily_checkins_sleep_quality_check      | CHECK (((sleep_quality >= 1) AND (sleep_quality <= 5)))
+>  daily_checkins              | daily_checkins_soreness_check           | CHECK (((soreness >= 1) AND (soreness <= 5)))
+>  daily_checkins              | daily_checkins_stress_check             | CHECK (((stress >= 1) AND (stress <= 5)))
+>  hydration_logs              | hydration_logs_ml_check                 | CHECK (((ml > 0) AND (ml <= 5000)))
+>  supplements                 | supplements_days_of_week_check          | CHECK (((days_of_week IS NULL) OR (days_of_week <@ ARRAY[(0)::smallint, (1)::smallint, (2)::smallint, (3)::smallint, (4)::smallint, (5)::smallint, (6)::smallint])))
+>  supplements                 | supplements_dose_check                  | CHECK (((dose IS NULL) OR (dose >= (0)::numeric)))
+>  supplements                 | supplements_frequency_check             | CHECK ((frequency = ANY (ARRAY['daily'::text, 'weekly'::text, 'training_days'::text, 'as_needed'::text])))
+>  supplements                 | supplements_name_check                  | CHECK (((char_length(name) >= 1) AND (char_length(name) <= 120)))
+>  supplements                 | supplements_source_check                | CHECK ((source = ANY (ARRAY['self'::text, 'professional'::text])))
+>  athlete_assessments         | athlete_assessments_data_object         | CHECK ((jsonb_typeof(data) = 'object'::text))
+>  athlete_assessments         | athlete_assessments_status_check        | CHECK ((status = ANY (ARRAY['in_progress'::text, 'completed'::text])))
+>  athlete_assessments         | athlete_assessments_version_check       | CHECK ((version >= 1))
+>  cardio_sessions             | cardio_sessions_distance_km_check       | CHECK (((distance_km IS NULL) OR ((distance_km >= (0)::numeric) AND (distance_km <= (1000)::numeric))))
+>  cardio_sessions             | cardio_sessions_duration_s_check        | CHECK (((duration_s IS NULL) OR ((duration_s >= 0) AND (duration_s <= 86400))))
+>  cardio_sessions             | cardio_sessions_kind_check              | CHECK ((kind = ANY (ARRAY['run'::text, 'hiit'::text, 'bike'::text, 'row'::text, 'swim'::text, 'other'::text])))
+>  cardio_sessions             | cardio_sessions_rpe_check               | CHECK (((rpe >= 1) AND (rpe <= 10)))
+>  cardio_sessions             | cardio_sessions_status_check            | CHECK ((status = ANY (ARRAY['planned'::text, 'done'::text, 'skipped'::text])))
+>  training_plan_versions      | training_plan_versions_source_check     | CHECK ((source = ANY (ARRAY['template_engine'::text, 'professional'::text, 'manual'::text])))
+>  training_plan_versions      | training_plan_versions_version_check    | CHECK ((version >= 1))
+>  coach_conversations         | coach_conversations_title_check         | CHECK (((title IS NULL) OR (char_length(title) <= 200)))
+>  coach_messages              | coach_messages_content_check            | CHECK ((char_length(content) <= 20000))
+>  coach_messages              | coach_messages_role_check               | CHECK ((role = ANY (ARRAY['user'::text, 'assistant'::text])))
+>  coach_tool_writes           | coach_tool_writes_idempotency_key_check | CHECK (((char_length(idempotency_key) >= 16) AND (char_length(idempotency_key) <= 128)))
+> (83 rows)
+47,49c101,103
+<              conname             |                                           pg_get_constraintdef                                           
+< ---------------------------------+----------------------------------------------------------------------------------------------------------
+<  gym_sessions_routine_type_check | CHECK ((routine_type = ANY (ARRAY['upper_a'::text, 'upper_b'::text, 'lower_a'::text, 'lower_b'::text])))
+---
+>                conname               |                               pg_get_constraintdef                               
+> -------------------------------------+----------------------------------------------------------------------------------
+>  gym_sessions_routine_type_len_check | CHECK (((char_length(routine_type) >= 1) AND (char_length(routine_type) <= 64)))
+63a118,119
+>  public     | athlete_assessments         | Practitioners can view patient assessments               | SELECT | {public}        | is_practitioner_of(user_id)                                                                                         | 
+>  public     | athlete_assessments         | Users manage own assessments                             | ALL    | {public}        | (auth.uid() = user_id)                                                                                              | (auth.uid() = user_id)
+65a122,124
+>  public     | cardio_sessions             | Practitioners can view patient cardio sessions           | SELECT | {public}        | is_practitioner_of(user_id)                                                                                         | 
+>  public     | cardio_sessions             | Users manage own cardio sessions                         | ALL    | {public}        | (auth.uid() = user_id)                                                                                              | (auth.uid() = user_id)
+>  public     | coach_conversations         | Users manage own coach conversations                     | ALL    | {public}        | (auth.uid() = user_id)                                                                                              | (auth.uid() = user_id)
+66a126,129
+>  public     | coach_messages              | Users manage own coach messages                          | ALL    | {public}        | (auth.uid() = user_id)                                                                                              | (auth.uid() = user_id)
+>  public     | coach_tool_writes           | Users delete own coach tool writes                       | DELETE | {public}        | (auth.uid() = user_id)                                                                                              | 
+>  public     | coach_tool_writes           | Users insert own coach tool writes                       | INSERT | {public}        |                                                                                                                     | (auth.uid() = user_id)
+>  public     | coach_tool_writes           | Users read own coach tool writes                         | SELECT | {public}        | (auth.uid() = user_id)                                                                                              | 
+73a137,138
+>  public     | daily_checkins              | Practitioners can view patient daily checkins            | SELECT | {public}        | is_practitioner_of(user_id)                                                                                         | 
+>  public     | daily_checkins              | Users manage own daily checkins                          | ALL    | {public}        | (auth.uid() = user_id)                                                                                              | (auth.uid() = user_id)
+87a153,154
+>  public     | food_entries                | Practitioners can view patient food entries              | SELECT | {public}        | is_practitioner_of(user_id)                                                                                         | 
+>  public     | food_entries                | Users manage own food entries                            | ALL    | {public}        | (auth.uid() = user_id)                                                                                              | (auth.uid() = user_id)
+110,113c177,178
+<  public     | journal_entries             | Practitioners can view patient journal                   | SELECT | {public}        | (EXISTS ( SELECT 1                                                                                                 +| 
+<             |                             |                                                          |        |                 |    FROM (practitioner_patients pp                                                                                  +| 
+<             |                             |                                                          |        |                 |      JOIN practitioners p ON ((pp.practitioner_id = p.id)))                                                        +| 
+<             |                             |                                                          |        |                 |   WHERE ((pp.patient_id = journal_entries.user_id) AND (pp.status = 'active'::text) AND (p.user_id = auth.uid())))) | 
+---
+>  public     | hydration_logs              | Practitioners can view patient hydration logs            | SELECT | {public}        | is_practitioner_of(user_id)                                                                                         | 
+>  public     | hydration_logs              | Users manage own hydration logs                          | ALL    | {public}        | (auth.uid() = user_id)                                                                                              | (auth.uid() = user_id)
+184a250,255
+>  public     | supplement_logs             | Practitioners can view patient supplement logs           | SELECT | {public}        | is_practitioner_of(user_id)                                                                                         | 
+>  public     | supplement_logs             | Users manage own supplement logs                         | ALL    | {public}        | (auth.uid() = user_id)                                                                                              | (auth.uid() = user_id)
+>  public     | supplements                 | Practitioners can view patient supplements               | SELECT | {public}        | is_practitioner_of(user_id)                                                                                         | 
+>  public     | supplements                 | Users manage own supplements                             | ALL    | {public}        | (auth.uid() = user_id)                                                                                              | (auth.uid() = user_id)
+>  public     | training_plan_versions      | Practitioners can view patient training plan versions    | SELECT | {public}        | is_practitioner_of(user_id)                                                                                         | 
+>  public     | training_plan_versions      | Users manage own training plan versions                  | ALL    | {public}        | (auth.uid() = user_id)                                                                                              | (auth.uid() = user_id)
+211c282
+< (115 rows)
+---
+> (135 rows)
+215,217c286,287
+<                policyname               
+< ----------------------------------------
+<  Practitioners can view patient journal
+---
+>               policyname               
+> ---------------------------------------
+221c291
+< (4 rows)
+---
+> (3 rows)
+299a370
+>  athlete_assessments               | t              | f
+300a372,373
+>  cardio_sessions                   | t              | f
+>  coach_conversations               | t              | f
+301a375,376
+>  coach_messages                    | t              | f
+>  coach_tool_writes                 | t              | f
+303a379
+>  daily_checkins                    | t              | f
+308a385
+>  food_entries                      | t              | f
+313a391
+>  hydration_logs                    | t              | f
+328a407,409
+>  supplement_logs                   | t              | f
+>  supplements                       | t              | f
+>  training_plan_versions            | t              | f
+332c413
+< (34 rows)
+---
+> (45 rows)
+382c463,474
+< (34 rows)
+---
+>  food_entries                | food_entries_user_id_fkey              | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+>  daily_checkins              | daily_checkins_user_id_fkey            | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+>  hydration_logs              | hydration_logs_user_id_fkey            | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+>  supplements                 | supplements_user_id_fkey               | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+>  supplement_logs             | supplement_logs_user_id_fkey           | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+>  athlete_assessments         | athlete_assessments_user_id_fkey       | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+>  cardio_sessions             | cardio_sessions_user_id_fkey           | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+>  training_plan_versions      | training_plan_versions_user_id_fkey    | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+>  coach_conversations         | coach_conversations_user_id_fkey       | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+>  coach_messages              | coach_messages_user_id_fkey            | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+>  coach_tool_writes           | coach_tool_writes_user_id_fkey         | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+> (45 rows)
+388,395c480,490
+<  event_object_schema | event_object_table |           trigger_name            |                   action_statement                   
+< ---------------------+--------------------+-----------------------------------+------------------------------------------------------
+<  public              | barcode_cache      | update_barcode_cache_updated_at   | EXECUTE FUNCTION update_updated_at()
+<  public              | consultation_notes | trg_consultation_notes_updated_at | EXECUTE FUNCTION set_consultation_notes_updated_at()
+<  public              | library_templates  | trg_library_templates_updated_at  | EXECUTE FUNCTION set_library_templates_updated_at()
+<  public              | practitioners      | update_practitioners_updated_at   | EXECUTE FUNCTION update_updated_at()
+<  public              | user_profiles      | update_user_profiles_updated_at   | EXECUTE FUNCTION update_updated_at()
+< (5 rows)
+---
+>  event_object_schema | event_object_table  |            trigger_name            |                   action_statement                   
+> ---------------------+---------------------+------------------------------------+------------------------------------------------------
+>  public              | athlete_assessments | trg_athlete_assessments_updated_at | EXECUTE FUNCTION a360_touch_updated_at()
+>  public              | barcode_cache       | update_barcode_cache_updated_at    | EXECUTE FUNCTION update_updated_at()
+>  public              | coach_conversations | trg_coach_conversations_updated_at | EXECUTE FUNCTION a360_touch_updated_at()
+>  public              | consultation_notes  | trg_consultation_notes_updated_at  | EXECUTE FUNCTION set_consultation_notes_updated_at()
+>  public              | daily_checkins      | trg_daily_checkins_updated_at      | EXECUTE FUNCTION a360_touch_updated_at()
+>  public              | library_templates   | trg_library_templates_updated_at   | EXECUTE FUNCTION set_library_templates_updated_at()
+>  public              | practitioners       | update_practitioners_updated_at    | EXECUTE FUNCTION update_updated_at()
+>  public              | user_profiles       | update_user_profiles_updated_at    | EXECUTE FUNCTION update_updated_at()
+> (8 rows)

@@ -197,9 +197,14 @@ que no estaban en ninguna migración; la cubre `043_baseline_drift.sql`).
   evaluarla aparte antes de aplicarla.
 - **014 no se refleja en prod**: `is_practitioner_of_pending_or_active` no existe (sus policies las
   reemplazó 042). `progress_photos.notes` (004) tampoco existe en prod.
-- **Pendientes de aplicar en prod (requieren autorización de Rafael): 043–049** (sección Athlete 360).
-- El historial de migraciones del CLI en prod no es confiable (se aplicaron a mano en el SQL editor):
-  **no usar `supabase db push`** contra prod sin revisar `supabase_migrations.schema_migrations`.
+- **043–048 APLICADAS en prod el 16-dic-2026 02:32–02:34 UTC** (Frente M, con autorización de Rafael,
+  backup verificado antes). **049 pendiente** (va después del deploy del web; la aplica el coordinador).
+  Evidencia, hashes y hallazgos: `docs/prod-migration-evidence/2026-12-16/RESULTADO.md`.
+- En prod **no existen** el trigger `on_auth_user_created` ni `handle_new_user()` (el perfil lo crea la app)
+  → `rls-audit` #12 falla siempre: tras la 049 se espera 12/13. `weight_logs` no tiene el UNIQUE(user_id,date)
+  de 013 (el upsert de peso de `/api/chat` falla en prod; hay 3 grupos duplicados).
+- `supabase_migrations.schema_migrations` **no existe** en prod (verificado 16-dic): **nunca usar
+  `supabase db push`** contra prod; aplicar con `psql --single-transaction` (runbook §5.3).
 
 Recientes (Fase 3):
 - `033_practitioners_alert_thresholds.sql` — umbrales en BD
@@ -267,7 +272,7 @@ Contrato de datos: `fitkis-mobile/docs/DATABASE_CHANGES.md` (fuente de verdad en
 Snapshot de prod y deriva: `docs/schema/prod-snapshot-2026-12-15.md`. Consultas de verificación
 de solo lectura para el SQL editor: `docs/schema/prod-verification-queries.sql` (correr antes de aplicar).
 
-**Migraciones nuevas (probadas en Supabase local, NO aplicadas en prod):**
+**Migraciones nuevas (043–048 aplicadas en prod el 16-dic-2026; 049 pendiente):**
 
 | Archivo | Qué hace |
 |---|---|
@@ -315,8 +320,7 @@ reales a través de ella (demostrado en local). Lo corrige 049; verificar en pro
 
 Nueva env opcional: `RATE_LIMIT_SALT` (sal de los hashes de rate limit; hay default).
 
-**Pendiente (requiere a Rafael):** correr `prod-verification-queries.sql`, autorizar 043–049 en prod
-(orden 043→049), decidir si `journal_entries` debe permitir mañana+noche el mismo día (hoy UNIQUE(user_id,date)).
+**Pendiente (requiere a Rafael):** 049 en prod después del deploy del web (043–048 ya aplicadas), decidir si `journal_entries` debe permitir mañana+noche el mismo día (hoy UNIQUE(user_id,date)).
 
 ---
 

@@ -1,0 +1,66 @@
+BEGIN
+ usuario_real_elegido 
+----------------------
+ t
+(1 row)
+
+ jwt 
+-----
+ t
+(1 row)
+
+SET
+1. food/index: insert food_logs forma vieja (sin entry_id)
+ entry_id_null 
+---------------
+ t
+(1 row)
+
+INSERT 0 1
+2. gym/session: insert gym_sessions con rutina no Upper/Lower (fb_a) -> antes de 047 fallaba
+ routine_type 
+--------------
+ fb_a
+(1 row)
+
+INSERT 0 1
+3. session_sets forma vieja (sin rpe/rir/unit) -> unit por default lb
+ unit | rpe_null 
+------+----------
+ lb   | t
+(1 row)
+
+INSERT 0 1
+4. progresion: session_sets join gym_sessions (equivale a gym_sessions!inner)
+ ok 
+----
+ t
+(1 row)
+
+5. journal: upsert sin kind (UNIQUE user_id,date intacto)
+ kind_null 
+-----------
+ t
+(1 row)
+
+INSERT 0 1
+6. diet_configs: lectura select * y columnas nuevas nulas
+ filas_visibles | plan_mode_null 
+----------------+----------------
+              6 | t
+(1 row)
+
+7. user_profiles: select tier y units por default
+ tier_ok | units  
+---------+--------
+ t       | metric
+(1 row)
+
+8. aislamiento: el usuario no ve filas de otros en las tablas nuevas ni en food_logs
+ food_logs_ajenas | nuevas_visibles 
+------------------+-----------------
+                0 |               0
+(1 row)
+
+ROLLBACK
+ROLLBACK hecho (clon local sin cambios)

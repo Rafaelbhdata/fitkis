@@ -1,0 +1,15 @@
+SET
+psql:<stdin>:45: NOTICE:  Eliminando CHECK legacy de gym_sessions: gym_sessions_routine_type_check
+DO
+ALTER TABLE
+CREATE TABLE
+CREATE INDEX
+ALTER TABLE
+DO
+DO
+CREATE TABLE
+CREATE INDEX
+ALTER TABLE
+DO
+DO
+-- supabase/migrations/047_training.sql sha256=3cdb6d6997caac974a222dd3c935a523de198842d4da756141954c9932e4083d psql_rc=0 (lock_timeout=10s, --single-transaction, ON_ERROR_STOP=1)

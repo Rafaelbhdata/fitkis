@@ -1,0 +1,396 @@
+SET default_transaction_read_only = on;
+SET
+SELECT version, name FROM supabase_migrations.schema_migrations ORDER BY version;
+psql:<stdin>:13: ERROR:  relation "supabase_migrations.schema_migrations" does not exist
+LINE 1: SELECT version, name FROM supabase_migrations.schema_migrati...
+                                  ^
+SELECT conrelid::regclass AS tabla, conname, pg_get_constraintdef(oid) AS definicion
+FROM pg_constraint
+WHERE contype = 'c' AND connamespace = 'public'::regnamespace
+ORDER BY 1, 2;
+            tabla            |                 conname                 |                                                                    definicion                                                                    
+-----------------------------+-----------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------------------
+ gym_sessions                | gym_sessions_routine_type_check         | CHECK ((routine_type = ANY (ARRAY['upper_a'::text, 'upper_b'::text, 'lower_a'::text, 'lower_b'::text])))
+ session_sets                | session_sets_feeling_check              | CHECK ((feeling = ANY (ARRAY['muy_pesado'::text, 'dificil'::text, 'perfecto'::text, 'ligero'::text, 'quiero_mas'::text])))
+ food_logs                   | food_logs_group_type_check              | CHECK ((group_type = ANY (ARRAY['verdura'::text, 'fruta'::text, 'carb'::text, 'proteina'::text, 'grasa'::text, 'leguminosa'::text])))
+ food_logs                   | food_logs_meal_check                    | CHECK ((meal = ANY (ARRAY['desayuno'::text, 'snack1'::text, 'comida'::text, 'snack2'::text, 'cena'::text, 'snack3'::text])))
+ favorite_meals              | favorite_meals_meal_check               | CHECK (((meal IS NULL) OR (meal = ANY (ARRAY['desayuno'::text, 'snack1'::text, 'comida'::text, 'snack2'::text, 'cena'::text, 'snack3'::text]))))
+ habits                      | habits_type_check                       | CHECK ((type = ANY (ARRAY['daily_check'::text, 'quantity'::text, 'weekly_frequency'::text])))
+ progress_photos             | progress_photos_photo_type_check        | CHECK ((photo_type = ANY (ARRAY['front'::text, 'side'::text])))
+ user_profiles               | user_profiles_coach_style_check         | CHECK ((coach_style = ANY (ARRAY['estricto'::text, 'equilibrado'::text, 'animador'::text])))
+ user_profiles               | user_profiles_coach_tone_check          | CHECK ((coach_tone = ANY (ARRAY['sereno'::text, 'cercano'::text, 'directo'::text, 'academico'::text])))
+ user_profiles               | user_profiles_gym_days_per_week_check   | CHECK (((gym_days_per_week >= 2) AND (gym_days_per_week <= 6)))
+ user_profiles               | user_profiles_gym_equipment_check       | CHECK ((gym_equipment = ANY (ARRAY['full_gym'::text, 'home_weights'::text, 'bodyweight'::text])))
+ user_profiles               | user_profiles_gym_experience_check      | CHECK ((gym_experience = ANY (ARRAY['new'::text, 'returning'::text, 'intermediate'::text, 'advanced'::text])))
+ user_profiles               | user_profiles_gym_goal_check            | CHECK ((gym_goal = ANY (ARRAY['lose_weight'::text, 'gain_muscle'::text, 'strength'::text, 'maintain'::text])))
+ user_profiles               | user_profiles_gym_session_minutes_check | CHECK ((gym_session_minutes = ANY (ARRAY[45, 60, 75, 90])))
+ user_profiles               | user_profiles_role_check                | CHECK ((role = ANY (ARRAY['user'::text, 'practitioner'::text, 'professional'::text, 'admin'::text])))
+ user_profiles               | user_profiles_tier_check                | CHECK ((tier = ANY (ARRAY['lite'::text, 'pro'::text])))
+ practitioners               | practitioners_kind_check                | CHECK ((kind = ANY (ARRAY['nutricion'::text, 'entrenamiento'::text])))
+ practitioner_patients       | practitioner_patients_status_check      | CHECK ((status = ANY (ARRAY['pending'::text, 'active'::text, 'inactive'::text])))
+ plate_analysis_logs         | plate_analysis_logs_meal_check          | CHECK (((meal IS NULL) OR (meal = ANY (ARRAY['desayuno'::text, 'snack1'::text, 'comida'::text, 'snack2'::text, 'cena'::text, 'snack3'::text]))))
+ routine_blueprints          | routine_blueprints_days_per_week_check  | CHECK (((days_per_week >= 2) AND (days_per_week <= 6)))
+ routine_blueprints          | routine_blueprints_equipment_check      | CHECK ((equipment = ANY (ARRAY['full_gym'::text, 'home_weights'::text, 'bodyweight'::text])))
+ routine_blueprints          | routine_blueprints_experience_min_check | CHECK ((experience_min = ANY (ARRAY['new'::text, 'returning'::text, 'intermediate'::text, 'advanced'::text])))
+ routine_blueprints          | routine_blueprints_goal_check           | CHECK ((goal = ANY (ARRAY['lose_weight'::text, 'gain_muscle'::text, 'strength'::text, 'maintain'::text])))
+ routine_blueprint_exercises | routine_blueprint_exercises_sets_check  | CHECK (((sets >= 1) AND (sets <= 10)))
+ appointments                | appointments_status_check               | CHECK ((status = ANY (ARRAY['scheduled'::text, 'cancelled'::text, 'no_show'::text, 'rescheduling'::text])))
+ consultation_notes          | consultation_notes_body_check           | CHECK ((length(TRIM(BOTH FROM body)) > 0))
+ library_templates           | library_templates_kind_check            | CHECK ((kind = ANY (ARRAY['plan'::text, 'mensaje'::text, 'receta'::text])))
+ library_templates           | library_templates_title_check           | CHECK ((length(TRIM(BOTH FROM title)) > 0))
+ expo_push_tokens            | expo_push_tokens_platform_check         | CHECK ((platform = ANY (ARRAY['ios'::text, 'android'::text])))
+(29 rows)
+
+SELECT conname, pg_get_constraintdef(oid)
+FROM pg_constraint
+WHERE conrelid = 'public.gym_sessions'::regclass AND contype = 'c';
+             conname             |                                           pg_get_constraintdef                                           
+---------------------------------+----------------------------------------------------------------------------------------------------------
+ gym_sessions_routine_type_check | CHECK ((routine_type = ANY (ARRAY['upper_a'::text, 'upper_b'::text, 'lower_a'::text, 'lower_b'::text])))
+(1 row)
+
+SELECT schemaname, tablename, policyname, cmd, roles, qual, with_check
+FROM pg_policies
+WHERE schemaname IN ('public', 'storage')
+ORDER BY schemaname, tablename, policyname;
+ schemaname |          tablename          |                        policyname                        |  cmd   |      roles      |                                                        qual                                                         |                                                   with_check                                                    
+------------+-----------------------------+----------------------------------------------------------+--------+-----------------+---------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------
+ public     | appointments                | Patient reads own appointments                           | SELECT | {public}        | (patient_id = auth.uid())                                                                                           | 
+ public     | appointments                | Patient reads own appointments by email                  | SELECT | {public}        | ((auth.email() IS NOT NULL) AND (auth.email() = patient_email))                                                     | 
+ public     | appointments                | Patient updates own appointments by email                | UPDATE | {public}        | ((auth.email() IS NOT NULL) AND (auth.email() = patient_email))                                                     | ((auth.email() IS NOT NULL) AND (auth.email() = patient_email))
+ public     | appointments                | Practitioner manages own appointments                    | ALL    | {public}        | (practitioner_id IN ( SELECT practitioners.id                                                                      +| (practitioner_id IN ( SELECT practitioners.id                                                                  +
+            |                             |                                                          |        |                 |    FROM practitioners                                                                                              +|    FROM practitioners                                                                                          +
+            |                             |                                                          |        |                 |   WHERE ((practitioners.user_id = auth.uid()) AND (practitioners.active = true))))                                  |   WHERE ((practitioners.user_id = auth.uid()) AND (practitioners.active = true))))
+ public     | barcode_cache               | Authenticated users can insert barcode cache             | INSERT | {public}        |                                                                                                                     | (auth.role() = 'authenticated'::text)
+ public     | barcode_cache               | Authenticated users can read barcode cache               | SELECT | {public}        | (auth.role() = 'authenticated'::text)                                                                               | 
+ public     | coach_dashboard_greetings   | users read their greetings                               | SELECT | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | consultation_notes          | Practitioner manages own consultation notes              | ALL    | {public}        | (practitioner_id IN ( SELECT practitioners.id                                                                      +| (practitioner_id IN ( SELECT practitioners.id                                                                  +
+            |                             |                                                          |        |                 |    FROM practitioners                                                                                              +|    FROM practitioners                                                                                          +
+            |                             |                                                          |        |                 |   WHERE ((practitioners.user_id = auth.uid()) AND (practitioners.active = true))))                                  |   WHERE ((practitioners.user_id = auth.uid()) AND (practitioners.active = true))))
+ public     | custom_foods                | Users can delete their own custom foods                  | DELETE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | custom_foods                | Users can insert their own custom foods                  | INSERT | {public}        |                                                                                                                     | (auth.uid() = user_id)
+ public     | custom_foods                | Users can update their own custom foods                  | UPDATE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | custom_foods                | Users can view their own custom foods                    | SELECT | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | daily_quotes                | Authenticated users can read daily quotes                | SELECT | {authenticated} | true                                                                                                                | 
+ public     | diet_configs                | Practitioners can insert patient diet configs            | INSERT | {public}        |                                                                                                                     | is_practitioner_of_kind_pending_or_active(user_id, 'nutricion'::text)
+ public     | diet_configs                | Practitioners can update patient diet configs            | UPDATE | {public}        | is_practitioner_of_kind_pending_or_active(user_id, 'nutricion'::text)                                               | 
+ public     | diet_configs                | Practitioners can view patient diet configs              | SELECT | {public}        | is_practitioner_of(user_id)                                                                                         | 
+ public     | diet_configs                | Users can delete own diet configs                        | DELETE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | diet_configs                | Users can insert own diet configs                        | INSERT | {public}        |                                                                                                                     | (auth.uid() = user_id)
+ public     | diet_configs                | Users can update own diet configs                        | UPDATE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | diet_configs                | Users can view own diet configs                          | SELECT | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | exercises                   | Authenticated users can read exercises                   | SELECT | {public}        | (auth.role() = 'authenticated'::text)                                                                               | 
+ public     | expo_push_tokens            | Users can manage own push tokens                         | ALL    | {public}        | (auth.uid() = user_id)                                                                                              | (auth.uid() = user_id)
+ public     | favorite_meals              | Users can delete own favorite meals                      | DELETE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | favorite_meals              | Users can insert own favorite meals                      | INSERT | {public}        |                                                                                                                     | (auth.uid() = user_id)
+ public     | favorite_meals              | Users can update own favorite meals                      | UPDATE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | favorite_meals              | Users can view own favorite meals                        | SELECT | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | food_equivalents            | Allow public read access                                 | SELECT | {public}        | true                                                                                                                | 
+ public     | food_equivalents            | Allow service_role full access                           | ALL    | {public}        | (auth.role() = 'service_role'::text)                                                                                | 
+ public     | food_logs                   | Practitioners can view patient food logs                 | SELECT | {public}        | is_practitioner_of(user_id)                                                                                         | 
+ public     | food_logs                   | Users can delete own food logs                           | DELETE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | food_logs                   | Users can insert own food logs                           | INSERT | {public}        |                                                                                                                     | (auth.uid() = user_id)
+ public     | food_logs                   | Users can update own food logs                           | UPDATE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | food_logs                   | Users can view own food logs                             | SELECT | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | gym_sessions                | Practitioners can view patient gym sessions              | SELECT | {public}        | is_practitioner_of(user_id)                                                                                         | 
+ public     | gym_sessions                | Users can delete own gym sessions                        | DELETE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | gym_sessions                | Users can insert own gym sessions                        | INSERT | {public}        |                                                                                                                     | (auth.uid() = user_id)
+ public     | gym_sessions                | Users can update own gym sessions                        | UPDATE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | gym_sessions                | Users can view own gym sessions                          | SELECT | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | habit_logs                  | Practitioners can view patient habit logs                | SELECT | {public}        | is_practitioner_of(user_id)                                                                                         | 
+ public     | habit_logs                  | Users can delete own habit logs                          | DELETE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | habit_logs                  | Users can insert own habit logs                          | INSERT | {public}        |                                                                                                                     | (auth.uid() = user_id)
+ public     | habit_logs                  | Users can update own habit logs                          | UPDATE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | habit_logs                  | Users can view own habit logs                            | SELECT | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | habits                      | Practitioners can view patient habits                    | SELECT | {public}        | is_practitioner_of(user_id)                                                                                         | 
+ public     | habits                      | Users can delete own habits                              | DELETE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | habits                      | Users can insert own habits                              | INSERT | {public}        |                                                                                                                     | (auth.uid() = user_id)
+ public     | habits                      | Users can update own habits                              | UPDATE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | habits                      | Users can view own habits                                | SELECT | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | journal_entries             | Practitioners can view patient journal                   | SELECT | {public}        | (EXISTS ( SELECT 1                                                                                                 +| 
+            |                             |                                                          |        |                 |    FROM (practitioner_patients pp                                                                                  +| 
+            |                             |                                                          |        |                 |      JOIN practitioners p ON ((pp.practitioner_id = p.id)))                                                        +| 
+            |                             |                                                          |        |                 |   WHERE ((pp.patient_id = journal_entries.user_id) AND (pp.status = 'active'::text) AND (p.user_id = auth.uid())))) | 
+ public     | journal_entries             | Users can manage own entries                             | ALL    | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | journal_used_questions      | Users can manage own questions                           | ALL    | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | library_templates           | Practitioner manages own library                         | ALL    | {public}        | (practitioner_id IN ( SELECT practitioners.id                                                                      +| (practitioner_id IN ( SELECT practitioners.id                                                                  +
+            |                             |                                                          |        |                 |    FROM practitioners                                                                                              +|    FROM practitioners                                                                                          +
+            |                             |                                                          |        |                 |   WHERE ((practitioners.user_id = auth.uid()) AND (practitioners.active = true))))                                  |   WHERE ((practitioners.user_id = auth.uid()) AND (practitioners.active = true))))
+ public     | notification_prefs          | users_insert_own_prefs                                   | INSERT | {public}        |                                                                                                                     | (user_id = auth.uid())
+ public     | notification_prefs          | users_select_own_prefs                                   | SELECT | {public}        | (user_id = auth.uid())                                                                                              | 
+ public     | notification_prefs          | users_update_own_prefs                                   | UPDATE | {public}        | (user_id = auth.uid())                                                                                              | (user_id = auth.uid())
+ public     | patient_routine_exercises   | Practitioners manage patient routine exercises           | ALL    | {public}        | (EXISTS ( SELECT 1                                                                                                 +| (EXISTS ( SELECT 1                                                                                             +
+            |                             |                                                          |        |                 |    FROM patient_routines r                                                                                         +|    FROM patient_routines r                                                                                     +
+            |                             |                                                          |        |                 |   WHERE ((r.id = patient_routine_exercises.routine_id) AND is_practitioner_of(r.user_id))))                         |   WHERE ((r.id = patient_routine_exercises.routine_id) AND is_practitioner_of(r.user_id))))
+ public     | patient_routine_exercises   | Users can view own routine exercises                     | SELECT | {public}        | (EXISTS ( SELECT 1                                                                                                 +| 
+            |                             |                                                          |        |                 |    FROM patient_routines r                                                                                         +| 
+            |                             |                                                          |        |                 |   WHERE ((r.id = patient_routine_exercises.routine_id) AND (r.user_id = auth.uid()))))                              | 
+ public     | patient_routines            | Practitioners manage patient routines                    | ALL    | {public}        | is_practitioner_of(user_id)                                                                                         | is_practitioner_of(user_id)
+ public     | patient_routines            | Users can view own routine                               | SELECT | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | plate_analysis_logs         | Practitioners can update patient plate analysis          | UPDATE | {public}        | is_practitioner_of(user_id)                                                                                         | 
+ public     | plate_analysis_logs         | Practitioners can view patient plate analysis            | SELECT | {public}        | is_practitioner_of(user_id)                                                                                         | 
+ public     | plate_analysis_logs         | Users can insert own plate analysis                      | INSERT | {public}        |                                                                                                                     | (auth.uid() = user_id)
+ public     | plate_analysis_logs         | Users can update own plate analysis                      | UPDATE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | plate_analysis_logs         | Users can view own plate analysis                        | SELECT | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | practitioner_patients       | Admin can view all practitioner_patients                 | SELECT | {public}        | (EXISTS ( SELECT 1                                                                                                 +| 
+            |                             |                                                          |        |                 |    FROM user_profiles                                                                                              +| 
+            |                             |                                                          |        |                 |   WHERE ((user_profiles.user_id = auth.uid()) AND (user_profiles.role = 'admin'::text))))                           | 
+ public     | practitioner_patients       | Patients can accept invitations                          | UPDATE | {public}        | (auth.uid() = patient_id)                                                                                           | 
+ public     | practitioner_patients       | Patients can view their practitioners                    | SELECT | {public}        | (auth.uid() = patient_id)                                                                                           | 
+ public     | practitioner_patients       | Practitioners can insert patient relationships           | INSERT | {public}        |                                                                                                                     | (EXISTS ( SELECT 1                                                                                             +
+            |                             |                                                          |        |                 |                                                                                                                     |    FROM practitioners                                                                                          +
+            |                             |                                                          |        |                 |                                                                                                                     |   WHERE ((practitioners.id = practitioner_patients.practitioner_id) AND (practitioners.user_id = auth.uid()))))
+ public     | practitioner_patients       | Practitioners can update patient relationships           | UPDATE | {public}        | (EXISTS ( SELECT 1                                                                                                 +| 
+            |                             |                                                          |        |                 |    FROM practitioners                                                                                              +| 
+            |                             |                                                          |        |                 |   WHERE ((practitioners.id = practitioner_patients.practitioner_id) AND (practitioners.user_id = auth.uid()))))     | 
+ public     | practitioner_patients       | Practitioners can view own patients                      | SELECT | {public}        | (EXISTS ( SELECT 1                                                                                                 +| 
+            |                             |                                                          |        |                 |    FROM practitioners                                                                                              +| 
+            |                             |                                                          |        |                 |   WHERE ((practitioners.id = practitioner_patients.practitioner_id) AND (practitioners.user_id = auth.uid()))))     | 
+ public     | practitioners               | Admin can update practitioners                           | UPDATE | {public}        | (EXISTS ( SELECT 1                                                                                                 +| 
+            |                             |                                                          |        |                 |    FROM user_profiles                                                                                              +| 
+            |                             |                                                          |        |                 |   WHERE ((user_profiles.user_id = auth.uid()) AND (user_profiles.role = 'admin'::text))))                           | 
+ public     | practitioners               | Admin can view all practitioners                         | SELECT | {public}        | (EXISTS ( SELECT 1                                                                                                 +| 
+            |                             |                                                          |        |                 |    FROM user_profiles                                                                                              +| 
+            |                             |                                                          |        |                 |   WHERE ((user_profiles.user_id = auth.uid()) AND (user_profiles.role = 'admin'::text))))                           | 
+ public     | practitioners               | Practitioners can insert own profile                     | INSERT | {public}        |                                                                                                                     | (auth.uid() = user_id)
+ public     | practitioners               | Practitioners can update own profile                     | UPDATE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | practitioners               | Practitioners can view own profile                       | SELECT | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | practitioners               | Public can view active practitioners                     | SELECT | {public}        | (active = true)                                                                                                     | 
+ public     | progress_photos             | Practitioners can view patient photos                    | SELECT | {public}        | (EXISTS ( SELECT 1                                                                                                 +| 
+            |                             |                                                          |        |                 |    FROM (practitioner_patients pp                                                                                  +| 
+            |                             |                                                          |        |                 |      JOIN practitioners p ON ((pp.practitioner_id = p.id)))                                                        +| 
+            |                             |                                                          |        |                 |   WHERE ((pp.patient_id = progress_photos.user_id) AND (pp.status = 'active'::text) AND (p.user_id = auth.uid())))) | 
+ public     | progress_photos             | Users can manage own photos                              | ALL    | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | routine_blueprint_exercises | Authenticated users can read routine blueprint exercises | SELECT | {public}        | (auth.role() = 'authenticated'::text)                                                                               | 
+ public     | routine_blueprints          | Authenticated users can read routine blueprints          | SELECT | {public}        | (auth.role() = 'authenticated'::text)                                                                               | 
+ public     | schedule_overrides          | Users can delete own overrides                           | DELETE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | schedule_overrides          | Users can insert own overrides                           | INSERT | {public}        |                                                                                                                     | (auth.uid() = user_id)
+ public     | schedule_overrides          | Users can update own overrides                           | UPDATE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | schedule_overrides          | Users can view own overrides                             | SELECT | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | session_sets                | Practitioners can view patient session sets              | SELECT | {public}        | (EXISTS ( SELECT 1                                                                                                 +| 
+            |                             |                                                          |        |                 |    FROM gym_sessions gs                                                                                            +| 
+            |                             |                                                          |        |                 |   WHERE ((gs.id = session_sets.session_id) AND is_practitioner_of(gs.user_id))))                                    | 
+ public     | session_sets                | Users can delete sets of own sessions                    | DELETE | {public}        | (EXISTS ( SELECT 1                                                                                                 +| 
+            |                             |                                                          |        |                 |    FROM gym_sessions                                                                                               +| 
+            |                             |                                                          |        |                 |   WHERE ((gym_sessions.id = session_sets.session_id) AND (gym_sessions.user_id = auth.uid()))))                     | 
+ public     | session_sets                | Users can insert sets to own sessions                    | INSERT | {public}        |                                                                                                                     | (EXISTS ( SELECT 1                                                                                             +
+            |                             |                                                          |        |                 |                                                                                                                     |    FROM gym_sessions                                                                                           +
+            |                             |                                                          |        |                 |                                                                                                                     |   WHERE ((gym_sessions.id = session_sets.session_id) AND (gym_sessions.user_id = auth.uid()))))
+ public     | session_sets                | Users can update sets of own sessions                    | UPDATE | {public}        | (EXISTS ( SELECT 1                                                                                                 +| 
+            |                             |                                                          |        |                 |    FROM gym_sessions                                                                                               +| 
+            |                             |                                                          |        |                 |   WHERE ((gym_sessions.id = session_sets.session_id) AND (gym_sessions.user_id = auth.uid()))))                     | 
+ public     | session_sets                | Users can view sets of own sessions                      | SELECT | {public}        | (EXISTS ( SELECT 1                                                                                                 +| 
+            |                             |                                                          |        |                 |    FROM gym_sessions                                                                                               +| 
+            |                             |                                                          |        |                 |   WHERE ((gym_sessions.id = session_sets.session_id) AND (gym_sessions.user_id = auth.uid()))))                     | 
+ public     | user_exercise_weights       | Users own exercise weights delete                        | DELETE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | user_exercise_weights       | Users own exercise weights insert                        | INSERT | {public}        |                                                                                                                     | (auth.uid() = user_id)
+ public     | user_exercise_weights       | Users own exercise weights select                        | SELECT | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | user_exercise_weights       | Users own exercise weights update                        | UPDATE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | user_profiles               | Practitioners can view patient profiles                  | SELECT | {public}        | is_practitioner_of(user_id)                                                                                         | 
+ public     | user_profiles               | Users can insert own profile                             | INSERT | {public}        |                                                                                                                     | (auth.uid() = user_id)
+ public     | user_profiles               | Users can update own profile                             | UPDATE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | user_profiles               | Users can view own profile                               | SELECT | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | weight_logs                 | Practitioners can delete patient weight logs             | DELETE | {public}        | is_practitioner_of(user_id)                                                                                         | 
+ public     | weight_logs                 | Practitioners can insert patient weight logs             | INSERT | {public}        |                                                                                                                     | is_practitioner_of(user_id)
+ public     | weight_logs                 | Practitioners can update patient weight logs             | UPDATE | {public}        | is_practitioner_of(user_id)                                                                                         | 
+ public     | weight_logs                 | Practitioners can view patient weight logs               | SELECT | {public}        | is_practitioner_of(user_id)                                                                                         | 
+ public     | weight_logs                 | Users can delete own weight logs                         | DELETE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | weight_logs                 | Users can insert own weight logs                         | INSERT | {public}        |                                                                                                                     | (auth.uid() = user_id)
+ public     | weight_logs                 | Users can update own weight logs                         | UPDATE | {public}        | (auth.uid() = user_id)                                                                                              | 
+ public     | weight_logs                 | Users can view own weight logs                           | SELECT | {public}        | (auth.uid() = user_id)                                                                                              | 
+ storage    | objects                     | Users manage own photos ubj8dd_0                         | SELECT | {authenticated} | ((bucket_id = 'progress-photos'::text) AND ((auth.uid())::text = (storage.foldername(name))[1]))                    | 
+ storage    | objects                     | Users manage own photos ubj8dd_1                         | INSERT | {authenticated} |                                                                                                                     | ((bucket_id = 'progress-photos'::text) AND ((auth.uid())::text = (storage.foldername(name))[1]))
+ storage    | objects                     | Users manage own photos ubj8dd_2                         | UPDATE | {authenticated} | ((bucket_id = 'progress-photos'::text) AND ((auth.uid())::text = (storage.foldername(name))[1]))                    | 
+ storage    | objects                     | Users manage own photos ubj8dd_3                         | DELETE | {authenticated} | ((bucket_id = 'progress-photos'::text) AND ((auth.uid())::text = (storage.foldername(name))[1]))                    | 
+ storage    | objects                     | practitioners delete patient inbody scans                | DELETE | {public}        | ((bucket_id = 'inbody-scans'::text) AND is_practitioner_of(((storage.foldername(name))[1])::uuid))                  | 
+ storage    | objects                     | practitioners read patient inbody scans                  | SELECT | {public}        | ((bucket_id = 'inbody-scans'::text) AND is_practitioner_of(((storage.foldername(name))[1])::uuid))                  | 
+ storage    | objects                     | practitioners upload patient inbody scans                | INSERT | {public}        |                                                                                                                     | ((bucket_id = 'inbody-scans'::text) AND is_practitioner_of(((storage.foldername(name))[1])::uuid))
+ storage    | objects                     | users delete own inbody scans                            | DELETE | {public}        | ((bucket_id = 'inbody-scans'::text) AND ((storage.foldername(name))[1] = (auth.uid())::text))                       | 
+ storage    | objects                     | users read own inbody scans                              | SELECT | {public}        | ((bucket_id = 'inbody-scans'::text) AND ((storage.foldername(name))[1] = (auth.uid())::text))                       | 
+ storage    | objects                     | users upload own inbody scans                            | INSERT | {public}        |                                                                                                                     | ((bucket_id = 'inbody-scans'::text) AND ((storage.foldername(name))[1] = (auth.uid())::text))
+(115 rows)
+
+SELECT policyname FROM pg_policies
+WHERE schemaname = 'public' AND tablename IN ('journal_entries', 'progress_photos');
+               policyname               
+----------------------------------------
+ Practitioners can view patient journal
+ Users can manage own entries
+ Practitioners can view patient photos
+ Users can manage own photos
+(4 rows)
+
+SELECT table_name, grantee, string_agg(privilege_type, ', ' ORDER BY privilege_type) AS privilegios
+FROM information_schema.role_table_grants
+WHERE table_schema = 'public' AND table_name IN ('appointment_slots')
+GROUP BY table_name, grantee
+ORDER BY 1, 2;
+    table_name     |    grantee    |                          privilegios                          
+-------------------+---------------+---------------------------------------------------------------
+ appointment_slots | anon          | DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE
+ appointment_slots | authenticated | DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE
+ appointment_slots | postgres      | DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE
+ appointment_slots | service_role  | DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE
+(4 rows)
+
+SELECT table_name, is_updatable, is_insertable_into
+FROM information_schema.views WHERE table_schema = 'public';
+    table_name     | is_updatable | is_insertable_into 
+-------------------+--------------+--------------------
+ appointment_slots | YES          | YES
+(1 row)
+
+SELECT p.oid::regprocedure AS funcion, p.prosecdef AS security_definer, p.proconfig
+FROM pg_proc p
+WHERE p.pronamespace = 'public'::regnamespace AND p.prosecdef
+ORDER BY 1;
+                       funcion                        | security_definer |      proconfig       
+------------------------------------------------------+------------------+----------------------
+ is_practitioner_of(uuid)                             | t                | 
+ get_user_by_email(text)                              | t                | 
+ get_practitioner_patients(uuid)                      | t                | 
+ initialize_user_data(uuid)                           | t                | 
+ get_patient_for_practitioner(uuid,uuid)              | t                | {search_path=public}
+ is_practitioner_of_kind(uuid,text)                   | t                | 
+ is_practitioner_of_kind_pending_or_active(uuid,text) | t                | 
+(7 rows)
+
+SELECT pg_get_functiondef('public.get_practitioner_patients(uuid)'::regprocedure);
+                                                                                pg_get_functiondef                                                                                
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ CREATE OR REPLACE FUNCTION public.get_practitioner_patients(practitioner_uuid uuid)                                                                                             +
+  RETURNS TABLE(relation_id uuid, patient_id uuid, patient_email text, patient_name text, status text, invited_at timestamp with time zone, accepted_at timestamp with time zone)+
+  LANGUAGE plpgsql                                                                                                                                                               +
+  SECURITY DEFINER                                                                                                                                                               +
+ AS $function$\r                                                                                                                                                                 +
+   BEGIN\r                                                                                                                                                                       +
+     IF NOT EXISTS (\r                                                                                                                                                           +
+       SELECT 1 FROM practitioners WHERE id = practitioner_uuid AND user_id = auth.uid()\r                                                                                       +
+     ) THEN\r                                                                                                                                                                    +
+       RETURN;\r                                                                                                                                                                 +
+     END IF;\r                                                                                                                                                                   +
+ \r                                                                                                                                                                              +
+     RETURN QUERY\r                                                                                                                                                              +
+     SELECT\r                                                                                                                                                                    +
+       pp.id as relation_id,\r                                                                                                                                                   +
+       pp.patient_id,\r                                                                                                                                                          +
+       au.email::TEXT as patient_email,\r                                                                                                                                        +
+       up.display_name as patient_name,\r                                                                                                                                        +
+       pp.status,\r                                                                                                                                                              +
+       pp.invited_at,\r                                                                                                                                                          +
+       pp.accepted_at\r                                                                                                                                                          +
+     FROM practitioner_patients pp\r                                                                                                                                             +
+     JOIN auth.users au ON au.id = pp.patient_id\r                                                                                                                               +
+     LEFT JOIN user_profiles up ON up.user_id = pp.patient_id\r                                                                                                                  +
+     WHERE pp.practitioner_id = practitioner_uuid\r                                                                                                                              +
+     ORDER BY pp.created_at DESC;\r                                                                                                                                              +
+   END;\r                                                                                                                                                                        +
+   $function$                                                                                                                                                                    +
+ 
+(1 row)
+
+SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+FROM pg_class c
+WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+ORDER BY 1;
+              relname              | relrowsecurity | relforcerowsecurity 
+-----------------------------------+----------------+---------------------
+ ai_usage_logs                     | t              | f
+ appointments                      | t              | f
+ barcode_cache                     | t              | f
+ coach_dashboard_greetings         | t              | f
+ consultation_notes                | t              | f
+ custom_foods                      | t              | f
+ daily_quotes                      | t              | f
+ diet_configs                      | t              | f
+ exercises                         | t              | f
+ expo_push_tokens                  | t              | f
+ favorite_meals                    | t              | f
+ food_equivalents                  | t              | f
+ food_logs                         | t              | f
+ gym_sessions                      | t              | f
+ habit_logs                        | t              | f
+ habits                            | t              | f
+ journal_entries                   | t              | f
+ journal_used_questions            | t              | f
+ library_templates                 | t              | f
+ notification_prefs                | t              | f
+ patient_routine_exercises         | t              | f
+ patient_routines                  | t              | f
+ plate_analysis_logs               | t              | f
+ practitioner_calendar_connections | t              | f
+ practitioner_patients             | t              | f
+ practitioners                     | t              | f
+ progress_photos                   | t              | f
+ routine_blueprint_exercises       | t              | f
+ routine_blueprints                | t              | f
+ schedule_overrides                | t              | f
+ session_sets                      | t              | f
+ user_exercise_weights             | t              | f
+ user_profiles                     | t              | f
+ weight_logs                       | t              | f
+(34 rows)
+
+SELECT conrelid::regclass AS tabla, conname, pg_get_constraintdef(oid)
+FROM pg_constraint
+WHERE contype = 'u' AND conrelid IN ('public.weight_logs'::regclass, 'public.habit_logs'::regclass);
+   tabla    |           conname            |  pg_get_constraintdef   
+------------+------------------------------+-------------------------
+ habit_logs | habit_logs_habit_date_unique | UNIQUE (habit_id, date)
+(1 row)
+
+SELECT conrelid::regclass AS tabla, conname, pg_get_constraintdef(oid)
+FROM pg_constraint
+WHERE contype = 'f' AND confrelid = 'auth.users'::regclass
+ORDER BY 1;
+            tabla            |                conname                 |                         pg_get_constraintdef                          
+-----------------------------+----------------------------------------+-----------------------------------------------------------------------
+ auth.identities             | identities_user_id_fkey                | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ auth.sessions               | sessions_user_id_fkey                  | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ auth.mfa_factors            | mfa_factors_user_id_fkey               | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ auth.one_time_tokens        | one_time_tokens_user_id_fkey           | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ auth.oauth_authorizations   | oauth_authorizations_user_id_fkey      | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ auth.oauth_consents         | oauth_consents_user_id_fkey            | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ auth.webauthn_credentials   | webauthn_credentials_user_id_fkey      | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ auth.webauthn_challenges    | webauthn_challenges_user_id_fkey       | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ gym_sessions                | gym_sessions_user_id_fkey              | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ weight_logs                 | weight_logs_user_id_fkey               | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ food_logs                   | food_logs_user_id_fkey                 | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ favorite_meals              | favorite_meals_user_id_fkey            | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ habits                      | habits_user_id_fkey                    | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ habit_logs                  | habit_logs_user_id_fkey                | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ schedule_overrides          | schedule_overrides_user_id_fkey        | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ journal_entries             | journal_entries_user_id_fkey           | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ journal_used_questions      | journal_used_questions_user_id_fkey    | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ progress_photos             | progress_photos_user_id_fkey           | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ user_profiles               | user_profiles_user_id_fkey             | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ diet_configs                | diet_configs_user_id_fkey              | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ custom_foods                | custom_foods_user_id_fkey              | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ practitioners               | practitioners_user_id_fkey             | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ practitioner_patients       | practitioner_patients_patient_id_fkey  | FOREIGN KEY (patient_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ plate_analysis_logs         | plate_analysis_logs_user_id_fkey       | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ user_exercise_weights       | user_exercise_weights_user_id_fkey     | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ coach_dashboard_greetings   | coach_dashboard_greetings_user_id_fkey | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ appointments                | appointments_patient_id_fkey           | FOREIGN KEY (patient_id) REFERENCES auth.users(id) ON DELETE SET NULL
+ notification_prefs          | notification_prefs_user_id_fkey        | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ consultation_notes          | consultation_notes_patient_id_fkey     | FOREIGN KEY (patient_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ expo_push_tokens            | expo_push_tokens_user_id_fkey          | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ ai_usage_logs               | ai_usage_logs_user_id_fkey             | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ auth.scim_users             | scim_users_user_id_fkey                | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE SET NULL
+ auth.mfa_recovery_code_sets | mfa_recovery_code_sets_user_id_fkey    | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+ patient_routines            | patient_routines_user_id_fkey          | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+(34 rows)
+
+SELECT event_object_schema, event_object_table, trigger_name, action_statement
+FROM information_schema.triggers
+WHERE event_object_schema IN ('public', 'auth')
+ORDER BY 1, 2, 3;
+ event_object_schema | event_object_table |           trigger_name            |                   action_statement                   
+---------------------+--------------------+-----------------------------------+------------------------------------------------------
+ public              | barcode_cache      | update_barcode_cache_updated_at   | EXECUTE FUNCTION update_updated_at()
+ public              | consultation_notes | trg_consultation_notes_updated_at | EXECUTE FUNCTION set_consultation_notes_updated_at()
+ public              | library_templates  | trg_library_templates_updated_at  | EXECUTE FUNCTION set_library_templates_updated_at()
+ public              | practitioners      | update_practitioners_updated_at   | EXECUTE FUNCTION update_updated_at()
+ public              | user_profiles      | update_user_profiles_updated_at   | EXECUTE FUNCTION update_updated_at()
+(5 rows)
+

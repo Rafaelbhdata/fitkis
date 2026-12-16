@@ -1,0 +1,28 @@
+SET
+CREATE FUNCTION
+CREATE TABLE
+psql:<stdin>:44: NOTICE:  trigger "trg_daily_checkins_updated_at" for relation "public.daily_checkins" does not exist, skipping
+DROP TRIGGER
+CREATE TRIGGER
+ALTER TABLE
+DO
+DO
+CREATE TABLE
+CREATE INDEX
+ALTER TABLE
+DO
+DO
+ALTER TABLE
+CREATE TABLE
+CREATE INDEX
+ALTER TABLE
+DO
+DO
+CREATE TABLE
+CREATE INDEX
+ALTER TABLE
+DO
+DO
+ALTER TABLE
+DROP POLICY
+-- supabase/migrations/045_wellness.sql sha256=e2077208dfa8d095f80a0b9f68a7e28f14d599f7705f892798f984f700d930fe psql_rc=0 (lock_timeout=10s, --single-transaction, ON_ERROR_STOP=1)

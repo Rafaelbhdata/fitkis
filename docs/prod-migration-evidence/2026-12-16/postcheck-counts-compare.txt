@@ -1,0 +1,3 @@
+antes: 38 tablas / 7236 filas · despues: 49 tablas / 7236 filas · tablas con perdida: 0
+cambios (crecimiento por uso real): ninguno
+tablas nuevas: public.athlete_assessments=0, public.cardio_sessions=0, public.coach_conversations=0, public.coach_messages=0, public.coach_tool_writes=0, public.daily_checkins=0, public.food_entries=0, public.hydration_logs=0, public.supplement_logs=0, public.supplements=0, public.training_plan_versions=0
