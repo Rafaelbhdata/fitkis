@@ -12,6 +12,13 @@
 --      actually used them.
 
 -- 1. New columns on user_profiles.
+-- (2026-12-15) `display_name` existía en prod antes de esta migración (añadida
+-- desde el dashboard; ver 026). Se agrega aquí con IF NOT EXISTS solo para que
+-- el replay local (`supabase db reset`) no falle en el UPDATE de abajo.
+-- En prod es un no-op.
+ALTER TABLE user_profiles
+  ADD COLUMN IF NOT EXISTS display_name TEXT;
+
 ALTER TABLE user_profiles
   ADD COLUMN IF NOT EXISTS sex TEXT,
   ADD COLUMN IF NOT EXISTS dob DATE,

@@ -9,6 +9,11 @@ import { formatDateISOInTimezone, getHourMinuteInTimezone } from '@/lib/utils'
 import { getBusyBlocks } from '@/lib/clinic/google-calendar'
 import { createCalendarEvent, deleteCalendarEvent } from '@/lib/clinic/google-calendar-write'
 import { emailShell } from '@/lib/email-templates'
+import { validateBookingInput, escapeHtml } from '@/lib/booking/validation'
+import {
+  BOOKING_RULES, MemoryRateLimitStore, SupabaseRateLimitStore,
+  checkAndRecord, getClientIp, hashRateKey,
+} from '@/lib/rate-limit'
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -16,6 +21,11 @@ const supabaseAdmin = createClient(
 )
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null
+
+// Rate limit por IP y por email (tabla booking_rate_limits de la migración
+// 049; si no existe, memoria por instancia). Sal opcional RATE_LIMIT_SALT.
+const rateStore = new SupabaseRateLimitStore(supabaseAdmin, new MemoryRateLimitStore())
+const RATE_SALT = process.env.RATE_LIMIT_SALT ?? 'fitkis-booking-v1'
 
 const MONTHS_ES = [
   'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
@@ -38,7 +48,16 @@ function formatDateForEmail(iso: string): string {
 }
 
 export async function POST(req: Request) {
-  const body = await req.json()
+  const raw = await req.json().catch(() => null)
+
+  // Public endpoint — patients book without auth. Validación estricta
+  // (lib/booking/validation.ts): formatos, rangos, sin enlaces/HTML en
+  // nombre y notas (van en el email), honeypot.
+  const parsed = validateBookingInput(raw, Date.now())
+  if (!parsed.ok) {
+    if (parsed.honeypot) console.warn('book-appointment: honeypot activado')
+    return NextResponse.json({ error: parsed.error }, { status: 400 })
+  }
   const {
     practitioner_id,
     patient_name,
@@ -46,40 +65,23 @@ export async function POST(req: Request) {
     starts_at,
     notes,
     reschedule_id,
-  } = body as {
-    practitioner_id: string
-    patient_name:    string
-    patient_email:   string
-    starts_at:       string
-    notes?:          string
-    reschedule_id?:  string
-  }
+  } = parsed.value
 
-  if (!practitioner_id || !patient_name || !patient_email || !starts_at) {
-    return NextResponse.json({ error: 'Faltan campos requeridos.' }, { status: 400 })
-  }
-
-  // Public endpoint — patients book without auth. Validate inputs to
-  // prevent abuse (oversized payloads, malformed email, dates outside a
-  // reasonable booking window).
-  if (typeof patient_name !== 'string' || patient_name.length > 100) {
-    return NextResponse.json({ error: 'Nombre inválido.' }, { status: 400 })
-  }
-  if (typeof patient_email !== 'string' || patient_email.length > 255 ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(patient_email)) {
-    return NextResponse.json({ error: 'Email inválido.' }, { status: 400 })
-  }
-  if (notes !== undefined && (typeof notes !== 'string' || notes.length > 1000)) {
-    return NextResponse.json({ error: 'Notas demasiado largas.' }, { status: 400 })
-  }
-  const startMs = new Date(starts_at).getTime()
-  if (!Number.isFinite(startMs)) {
-    return NextResponse.json({ error: 'Fecha inválida.' }, { status: 400 })
-  }
-  const now = Date.now()
-  const ninetyDaysMs = 90 * 24 * 60 * 60 * 1000
-  if (startMs < now - 60_000 || startMs > now + ninetyDaysMs) {
-    return NextResponse.json({ error: 'Fecha fuera de rango.' }, { status: 400 })
+  // Rate limit antes de cualquier trabajo con la BD o Google Calendar.
+  const rate = await checkAndRecord(
+    rateStore,
+    {
+      ip: hashRateKey('ip', getClientIp(req.headers), RATE_SALT),
+      email: hashRateKey('email', patient_email, RATE_SALT),
+    },
+    BOOKING_RULES,
+    Date.now(),
+  )
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: 'Demasiadas solicitudes. Intenta de nuevo más tarde.' },
+      { status: 429, headers: { 'Retry-After': String(rate.retryAfterSec) } },
+    )
   }
 
   // Leer practitioner: duración fija + horario + nombre para email
@@ -103,7 +105,7 @@ export async function POST(req: Request) {
   const dayKey   = dateToDayKey(startDt)
   const daySchedule = weekSchedule[dayKey]
 
-  if (!daySchedule.enabled) {
+  if (!daySchedule?.enabled) {
     return NextResponse.json({ error: 'El nutriólogo no atiende ese día.' }, { status: 400 })
   }
 
@@ -147,26 +149,39 @@ export async function POST(req: Request) {
     .single()
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    console.error('book-appointment: insert', error.code, error.message)
+    return NextResponse.json({ error: 'No se pudo agendar la cita. Intenta de nuevo.' }, { status: 500 })
   }
 
   if (reschedule_id) {
-    // Si la cita vieja tenía evento en Google, borrarlo (fire-and-forget).
+    // Solo se cancela la cita vieja si es del MISMO profesional y está en
+    // 'rescheduling' (el profesional pidió reagendar). Antes cualquiera con un
+    // id podía cancelar cualquier cita desde este endpoint público.
     const { data: old } = await supabaseAdmin
       .from('appointments')
-      .select('google_event_id, google_calendar_connection_id')
+      .select('id, practitioner_id, status, google_event_id, google_calendar_connection_id')
       .eq('id', reschedule_id)
       .maybeSingle()
-    const oldEvt = old as { google_event_id?: string; google_calendar_connection_id?: string } | null
-    if (oldEvt?.google_event_id && oldEvt.google_calendar_connection_id) {
-      deleteCalendarEvent(oldEvt.google_calendar_connection_id, oldEvt.google_event_id)
-        .catch((e) => console.error('book-appointment: delete old event', e))
-    }
+    const oldAppt = old as {
+      practitioner_id?: string; status?: string
+      google_event_id?: string; google_calendar_connection_id?: string
+    } | null
 
-    await supabaseAdmin
-      .from('appointments')
-      .update({ status: 'cancelled' } as never)
-      .eq('id', reschedule_id)
+    if (oldAppt && oldAppt.practitioner_id === practitioner_id && oldAppt.status === 'rescheduling') {
+      // Si la cita vieja tenía evento en Google, borrarlo (fire-and-forget).
+      if (oldAppt.google_event_id && oldAppt.google_calendar_connection_id) {
+        deleteCalendarEvent(oldAppt.google_calendar_connection_id, oldAppt.google_event_id)
+          .catch((e) => console.error('book-appointment: delete old event', e))
+      }
+      await supabaseAdmin
+        .from('appointments')
+        .update({ status: 'cancelled' } as never)
+        .eq('id', reschedule_id)
+        .eq('practitioner_id', practitioner_id)
+        .eq('status', 'rescheduling')
+    } else {
+      console.warn('book-appointment: reschedule_id ignorado (otro profesional o no está en rescheduling)')
+    }
   }
 
   // Crear evento en Google Calendar de la cuenta write target. No bloquea
@@ -221,6 +236,10 @@ function bookingConfirmationHtml({
   durationMin: number
   notes?:      string
 }): string {
+  // Todo texto que viene del usuario o del perfil se escapa antes de entrar al HTML.
+  firstName  = escapeHtml(firstName)
+  pracName   = escapeHtml(pracName)
+  pracClinic = pracClinic ? escapeHtml(pracClinic) : null
   const fromLine = pracClinic ? `${pracName} · ${pracClinic}` : pracName
 
   const inner = `
@@ -261,7 +280,7 @@ function bookingConfirmationHtml({
                 Tus notas
               </p>
               <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#404040;line-height:1.5;">
-                ${notes.replace(/</g, '&lt;')}
+                ${escapeHtml(notes)}
               </p>` : ''}
             </td>
           </tr>

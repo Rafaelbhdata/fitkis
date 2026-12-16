@@ -1,18 +1,29 @@
 import { NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import {
-  FOOD_EQUIVALENTS,
-  DAILY_BUDGET,
-  ROUTINES,
-  ROUTINE_SCHEDULE,
-} from '@/lib/constants'
+import { createClient } from '@supabase/supabase-js'
+import { FOOD_EQUIVALENTS, DAILY_BUDGET, ROUTINES } from '@/lib/constants'
 import { getTodayInTimezone, getNowPartsInTimezone } from '@/lib/utils'
-import type { FoodGroup, MealType } from '@/types'
+import type { FoodGroup } from '@/types'
 import { getAuthedUser, requireProTier } from '@/lib/api-auth'
 import { markLastBlockCached, extractCacheUsage, logUsage } from '@/lib/anthropic-cache'
 import { checkCap } from '@/lib/ai-caps'
-import { createClient } from '@supabase/supabase-js'
+import { runToolLoop, type CallModel, type RunTool } from '@/lib/coach/loop'
+import * as V from '@/lib/coach/validation'
+import { assertToolMayWrite, ToolPolicyError } from '@/lib/coach/policy'
+import { weightConfirmation, needsConfirmationPayload } from '@/lib/coach/confirmation'
+import { deriveRequestKey, toolWriteKey, claimToolWrite, releaseToolWrite } from '@/lib/coach/idempotency'
+import {
+  getPatientContext,
+  defaultPatientContext,
+  renderStructuredContext,
+  type PatientContext,
+  type CoachTone,
+  type CoachStyle,
+} from '@/lib/coach/context'
+import { resolveTodayRoutine } from '@/lib/coach/routine'
+import { getConversation, persistExchange } from '@/lib/coach/conversations'
+import { parseChatBody } from '@/lib/coach/chat-body'
 
 const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
@@ -26,7 +37,8 @@ const adminSupabase = createClient(
 
 // Chat does a tool-use loop with Claude (multiple round-trips), which can
 // easily exceed Vercel's 10s default. Bump to 60s — works on Pro; on Hobby
-// fluid compute also allows up to 60s.
+// fluid compute also allows up to 60s. El loop está acotado a
+// MAX_TOOL_ROUNDS (lib/coach/loop.ts).
 export const maxDuration = 60
 
 // Try Sonnet 4.6 first; if Anthropic returns 529 (Overloaded) or 429 (rate
@@ -60,29 +72,10 @@ async function callClaudeWithFallback(
   throw lastError
 }
 
-// Validate a positive finite number within [min, max]. Throws with a user-safe message.
-function validateNumber(
-  value: unknown,
-  field: string,
-  opts: { min?: number; max?: number; allowZero?: boolean } = {}
-): number {
-  const n = typeof value === 'number' ? value : NaN
-  if (!Number.isFinite(n)) throw new Error(`${field}: debe ser un número válido`)
-  const min = opts.min ?? (opts.allowZero ? 0 : 0.001)
-  if (n < min) throw new Error(`${field}: debe ser al menos ${min}`)
-  if (opts.max !== undefined && n > opts.max) throw new Error(`${field}: excede el máximo (${opts.max})`)
-  return n
-}
-
-const VALID_MEALS: MealType[] = ['desayuno', 'snack1', 'comida', 'snack2', 'cena', 'snack3']
-const VALID_GROUPS: FoodGroup[] = ['verdura', 'fruta', 'carb', 'proteina', 'grasa', 'leguminosa']
-const VALID_FEELINGS = ['muy_pesado', 'dificil', 'perfecto', 'ligero', 'quiero_mas'] as const
-
-function validateEnum<T extends string>(value: unknown, field: string, allowed: readonly T[]): T {
-  if (typeof value !== 'string' || !allowed.includes(value as T)) {
-    throw new Error(`${field}: valor inválido (esperado: ${allowed.join(', ')})`)
-  }
-  return value as T
+const CONFIRMED_PROP = {
+  type: 'boolean',
+  description:
+    'Solo true cuando el usuario ya confirmó explícitamente este cambio en su último mensaje. Si la herramienta responde needs_confirmation, pregunta primero.',
 }
 
 // Tool definitions for the coach
@@ -90,11 +83,7 @@ const tools: Anthropic.Tool[] = [
   {
     name: 'get_today_food_logs',
     description: 'Obtiene todos los alimentos registrados hoy por el usuario',
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
-    },
+    input_schema: { type: 'object' as const, properties: {}, required: [] },
   },
   {
     name: 'get_food_logs_by_date',
@@ -102,17 +91,14 @@ const tools: Anthropic.Tool[] = [
     input_schema: {
       type: 'object' as const,
       properties: {
-        date: {
-          type: 'string',
-          description: 'Fecha en formato YYYY-MM-DD',
-        },
+        date: { type: 'string', description: 'Fecha en formato YYYY-MM-DD' },
       },
       required: ['date'],
     },
   },
   {
     name: 'add_food_log',
-    description: 'Registra un alimento consumido. Usa esto cuando el usuario te dice que comió algo.',
+    description: 'Registra un alimento consumido. Usa esto cuando el usuario te dice que comió algo. No admite fechas futuras ni de hace más de 60 días.',
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -126,32 +112,21 @@ const tools: Anthropic.Tool[] = [
           enum: ['verdura', 'fruta', 'carb', 'proteina', 'grasa', 'leguminosa'],
           description: 'Grupo alimenticio',
         },
-        quantity: {
-          type: 'number',
-          description: 'Cantidad de equivalentes (ej: 2 proteínas = 2)',
-        },
-        food_name: {
-          type: 'string',
-          description: 'Nombre del alimento (opcional, para referencia)',
-        },
-        date: {
-          type: 'string',
-          description: 'Fecha en formato YYYY-MM-DD, por defecto hoy',
-        },
+        quantity: { type: 'number', description: 'Cantidad de equivalentes (ej: 2 proteínas = 2), entre 0.1 y 20' },
+        food_name: { type: 'string', description: 'Nombre del alimento (opcional, para referencia)' },
+        date: { type: 'string', description: 'Fecha en formato YYYY-MM-DD, por defecto hoy' },
       },
       required: ['meal', 'group_type', 'quantity'],
     },
   },
   {
     name: 'delete_food_log',
-    description: 'Elimina un registro de alimento por su ID',
+    description: 'Elimina un registro de alimento por su ID. Requiere confirmación explícita del usuario (confirmed: true).',
     input_schema: {
       type: 'object' as const,
       properties: {
-        id: {
-          type: 'string',
-          description: 'ID del registro a eliminar',
-        },
+        id: { type: 'string', description: 'ID del registro a eliminar' },
+        confirmed: CONFIRMED_PROP,
       },
       required: ['id'],
     },
@@ -159,11 +134,7 @@ const tools: Anthropic.Tool[] = [
   {
     name: 'get_today_gym_session',
     description: 'Obtiene la sesión de gimnasio de hoy si existe',
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
-    },
+    input_schema: { type: 'object' as const, properties: {}, required: [] },
   },
   {
     name: 'get_gym_sessions',
@@ -171,10 +142,7 @@ const tools: Anthropic.Tool[] = [
     input_schema: {
       type: 'object' as const,
       properties: {
-        limit: {
-          type: 'number',
-          description: 'Número máximo de sesiones a obtener (default 10)',
-        },
+        limit: { type: 'number', description: 'Número máximo de sesiones a obtener (default 10, máx 30)' },
       },
       required: [],
     },
@@ -185,37 +153,26 @@ const tools: Anthropic.Tool[] = [
     input_schema: {
       type: 'object' as const,
       properties: {
-        session_id: {
-          type: 'string',
-          description: 'ID de la sesión',
-        },
+        session_id: { type: 'string', description: 'ID de la sesión' },
       },
       required: ['session_id'],
     },
   },
   {
     name: 'update_session_set',
-    description: 'Actualiza una serie específica de un ejercicio (peso, reps, feeling)',
+    description: 'Corrige una serie ya registrada (peso, reps, feeling). Modifica el historial: requiere confirmación explícita del usuario (confirmed: true).',
     input_schema: {
       type: 'object' as const,
       properties: {
-        set_id: {
-          type: 'string',
-          description: 'ID de la serie a actualizar',
-        },
-        lbs: {
-          type: 'number',
-          description: 'Peso en libras',
-        },
-        reps: {
-          type: 'number',
-          description: 'Número de repeticiones',
-        },
+        set_id: { type: 'string', description: 'ID de la serie a actualizar' },
+        lbs: { type: 'number', description: 'Peso en libras' },
+        reps: { type: 'number', description: 'Número de repeticiones' },
         feeling: {
           type: 'string',
           enum: ['muy_pesado', 'dificil', 'perfecto', 'ligero', 'quiero_mas'],
           description: 'Cómo se sintió el ejercicio',
         },
+        confirmed: CONFIRMED_PROP,
       },
       required: ['set_id'],
     },
@@ -226,32 +183,21 @@ const tools: Anthropic.Tool[] = [
     input_schema: {
       type: 'object' as const,
       properties: {
-        limit: {
-          type: 'number',
-          description: 'Número máximo de registros (default 30)',
-        },
+        limit: { type: 'number', description: 'Número máximo de registros (default 30, máx 90)' },
       },
       required: [],
     },
   },
   {
     name: 'add_weight_log',
-    description: 'Registra un nuevo peso corporal',
+    description: 'Registra el peso corporal. Si ya hay un peso ese día o el cambio es grande, responde needs_confirmation y debes confirmar con el usuario.',
     input_schema: {
       type: 'object' as const,
       properties: {
-        weight_kg: {
-          type: 'number',
-          description: 'Peso en kilogramos',
-        },
-        date: {
-          type: 'string',
-          description: 'Fecha en formato YYYY-MM-DD, por defecto hoy',
-        },
-        notes: {
-          type: 'string',
-          description: 'Notas opcionales',
-        },
+        weight_kg: { type: 'number', description: 'Peso en kilogramos' },
+        date: { type: 'string', description: 'Fecha en formato YYYY-MM-DD, por defecto hoy' },
+        notes: { type: 'string', description: 'Notas opcionales' },
+        confirmed: CONFIRMED_PROP,
       },
       required: ['weight_kg'],
     },
@@ -259,30 +205,17 @@ const tools: Anthropic.Tool[] = [
   {
     name: 'get_habits_status',
     description: 'Obtiene el estado de los hábitos de hoy',
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
-    },
+    input_schema: { type: 'object' as const, properties: {}, required: [] },
   },
   {
     name: 'log_habit',
-    description: 'Registra el cumplimiento de un hábito',
+    description: 'Registra el cumplimiento de un hábito hoy',
     input_schema: {
       type: 'object' as const,
       properties: {
-        habit_id: {
-          type: 'string',
-          description: 'ID del hábito',
-        },
-        value: {
-          type: 'number',
-          description: 'Valor (para hábitos de cantidad)',
-        },
-        completed: {
-          type: 'boolean',
-          description: 'Si se completó (para hábitos de check)',
-        },
+        habit_id: { type: 'string', description: 'ID del hábito' },
+        value: { type: 'number', description: 'Valor (para hábitos de cantidad)' },
+        completed: { type: 'boolean', description: 'Si se completó (para hábitos de check)' },
       },
       required: ['habit_id'],
     },
@@ -304,16 +237,12 @@ const tools: Anthropic.Tool[] = [
   },
   {
     name: 'get_daily_budget',
-    description: 'Obtiene el presupuesto diario de equivalentes del usuario',
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
-    },
+    description: 'Obtiene el presupuesto diario de equivalentes del usuario (solo lectura; no se puede modificar)',
+    input_schema: { type: 'object' as const, properties: {}, required: [] },
   },
   {
     name: 'get_routine_info',
-    description: 'Obtiene información sobre una rutina de gimnasio específica',
+    description: 'Obtiene información sobre una rutina legacy Upper/Lower (upper_a, upper_b, lower_a, lower_b). Para la rutina real del usuario usa get_today_routine.',
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -328,25 +257,54 @@ const tools: Anthropic.Tool[] = [
   },
   {
     name: 'get_today_routine',
-    description: 'Obtiene qué rutina toca hoy según el calendario',
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
-    },
+    description: 'Obtiene qué rutina le toca hoy al usuario según su plan real (prescrito por su profesional, plan generado o plantilla elegida)',
+    input_schema: { type: 'object' as const, properties: {}, required: [] },
   },
 ]
 
 const cachedTools = markLastBlockCached(tools)
 
-// Tool execution
-async function executeTool(
-  toolName: string,
-  toolInput: Record<string, unknown>,
-  supabase: SupabaseClient,
+type ToolCtx = {
+  supabase: SupabaseClient
   userId: string
-): Promise<string> {
-  const today = getTodayInTimezone()
+  today: string
+  requestKey: string
+}
+type ToolOutcome = { content: string; isError?: boolean; needsConfirmation?: boolean }
+
+const okJson = (v: unknown): ToolOutcome => ({ content: JSON.stringify(v) })
+const errJson = (error: string): ToolOutcome => ({ content: JSON.stringify({ error }), isError: true })
+const confirmJson = (payload: ReturnType<typeof needsConfirmationPayload>): ToolOutcome => ({
+  content: JSON.stringify(payload),
+  needsConfirmation: true,
+})
+
+/**
+ * Envuelve una escritura con idempotencia: misma tool + mismos args dentro del
+ * mismo request (o reintento) se ejecuta una sola vez. Si coach_tool_writes no
+ * existe en el entorno, se escribe sin idempotencia.
+ */
+async function idempotentWrite(
+  ctx: ToolCtx,
+  tool: string,
+  args: Record<string, unknown>,
+  write: () => Promise<ToolOutcome>,
+): Promise<ToolOutcome> {
+  const key = toolWriteKey(ctx.requestKey, tool, args)
+  const claim = await claimToolWrite(ctx.supabase, ctx.userId, key, tool)
+  if (claim === 'duplicate') {
+    return okJson({ success: true, deduplicated: true, message: 'Este mismo registro ya se guardó en este mensaje; no se repitió.' })
+  }
+  const outcome = await write()
+  if (outcome.isError && claim === 'claimed') await releaseToolWrite(ctx.supabase, ctx.userId, key)
+  return outcome
+}
+
+// Tool execution
+async function executeTool(toolName: string, toolInput: unknown, ctx: ToolCtx): Promise<ToolOutcome> {
+  const { supabase, userId, today } = ctx
+  if (V.inputTooLarge(toolInput)) return errJson('Input demasiado grande')
+  const input = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>
 
   switch (toolName) {
     case 'get_today_food_logs': {
@@ -356,51 +314,66 @@ async function executeTool(
         .eq('user_id', userId)
         .eq('date', today)
         .order('created_at')
-      return JSON.stringify(data || [])
+      return okJson(data || [])
     }
 
     case 'get_food_logs_by_date': {
+      const date = V.validateReadDate(input.date, today)
+      if (!date.ok) return errJson(date.error)
       const { data } = await supabase
         .from('food_logs')
         .select('*')
         .eq('user_id', userId)
-        .eq('date', toolInput.date as string)
+        .eq('date', date.value)
         .order('created_at')
-      return JSON.stringify(data || [])
+      return okJson(data || [])
     }
 
     case 'add_food_log': {
-      try {
-        const meal = validateEnum(toolInput.meal, 'meal', VALID_MEALS)
-        const group_type = validateEnum(toolInput.group_type, 'group_type', VALID_GROUPS)
-        const quantity = validateNumber(toolInput.quantity, 'quantity', { min: 0.1, max: 20 })
+      const v = V.validateAddFoodLog(input, today)
+      if (!v.ok) return errJson(v.error)
+      assertToolMayWrite(toolName, 'food_logs')
+      return idempotentWrite(ctx, toolName, v.value, async () => {
         const { data, error } = await supabase
           .from('food_logs')
-          .insert({
-            user_id: userId,
-            date: (toolInput.date as string) || today,
-            meal,
-            group_type,
-            quantity,
-            food_name: toolInput.food_name as string | undefined,
-          })
+          .insert({ user_id: userId, ...v.value })
           .select()
           .single()
-        if (error) return JSON.stringify({ error: error.message })
-        return JSON.stringify({ success: true, data })
-      } catch (err) {
-        return JSON.stringify({ error: err instanceof Error ? err.message : 'Invalid input' })
-      }
+        if (error) return errJson(error.message)
+        return okJson({ success: true, data })
+      })
     }
 
     case 'delete_food_log': {
-      const { error } = await supabase
+      const v = V.validateDeleteFoodLog(input)
+      if (!v.ok) return errJson(v.error)
+      assertToolMayWrite(toolName, 'food_logs')
+      const { data: existing } = await supabase
         .from('food_logs')
-        .delete()
-        .eq('id', toolInput.id as string)
+        .select('id, date, meal, group_type, quantity, food_name')
+        .eq('id', v.value.id)
         .eq('user_id', userId)
-      if (error) return JSON.stringify({ error: error.message })
-      return JSON.stringify({ success: true })
+        .maybeSingle()
+      if (!existing) return errJson('Registro no encontrado')
+      if (!v.value.confirmed) {
+        const e = existing as { date: string; meal: string; group_type: string; quantity: number; food_name: string | null }
+        return confirmJson(needsConfirmationPayload({
+          needed: true,
+          reason: 'delete',
+          summary: `Se borraría ${e.quantity} de ${e.group_type}${e.food_name ? ` (${e.food_name})` : ''} de ${e.meal} del ${e.date}.`,
+        }))
+      }
+      return idempotentWrite(ctx, toolName, { id: v.value.id }, async () => {
+        const { data, error } = await supabase
+          .from('food_logs')
+          .delete()
+          .eq('id', v.value.id)
+          .eq('user_id', userId)
+          .select('id')
+        if (error) return errJson(error.message)
+        if (!data || data.length === 0) return errJson('Registro no encontrado')
+        return okJson({ success: true })
+      })
     }
 
     case 'get_today_gym_session': {
@@ -409,204 +382,188 @@ async function executeTool(
         .select('*, session_sets(*)')
         .eq('user_id', userId)
         .eq('date', today)
-        .single()
-      return JSON.stringify(data || null)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      return okJson(data || null)
     }
 
     case 'get_gym_sessions': {
-      const limit = (toolInput.limit as number) || 10
+      const limit = V.clampLimit(input.limit, 10, 30)
       const { data } = await supabase
         .from('gym_sessions')
         .select('*')
         .eq('user_id', userId)
         .order('date', { ascending: false })
         .limit(limit)
-      return JSON.stringify(data || [])
+      return okJson(data || [])
     }
 
     case 'get_session_sets': {
+      if (!V.isUuid(input.session_id)) return errJson('session_id: debe ser un UUID válido')
       const { data } = await supabase
         .from('session_sets')
-        .select('*')
-        .eq('session_id', toolInput.session_id as string)
+        .select('*, gym_sessions!inner(user_id)')
+        .eq('session_id', input.session_id)
+        .eq('gym_sessions.user_id', userId)
         .order('set_number')
-      return JSON.stringify(data || [])
+      return okJson(data || [])
     }
 
     case 'update_session_set': {
-      try {
-        const updates: Record<string, unknown> = {}
-        if (toolInput.lbs !== undefined) {
-          updates.lbs = validateNumber(toolInput.lbs, 'lbs', { min: 0, max: 2000, allowZero: true })
-        }
-        if (toolInput.reps !== undefined) {
-          updates.reps = validateNumber(toolInput.reps, 'reps', { min: 0, max: 500, allowZero: true })
-        }
-        if (toolInput.feeling !== undefined) {
-          updates.feeling = validateEnum(toolInput.feeling, 'feeling', VALID_FEELINGS)
-        }
+      const v = V.validateUpdateSessionSet(input)
+      if (!v.ok) return errJson(v.error)
+      assertToolMayWrite(toolName, 'session_sets')
 
-        // Verify set ownership via join on gym_sessions.user_id before updating
-        const { data: existing } = await supabase
-          .from('session_sets')
-          .select('session_id, gym_sessions!inner(user_id)')
-          .eq('id', toolInput.set_id as string)
-          .maybeSingle()
+      // Verify set ownership via join on gym_sessions.user_id before updating
+      const { data: existing } = await supabase
+        .from('session_sets')
+        .select('lbs, reps, feeling, gym_sessions!inner(user_id, date)')
+        .eq('id', v.value.set_id)
+        .maybeSingle()
+      const row = existing as { lbs: number | null; reps: number | null; feeling: string | null; gym_sessions?: { user_id?: string; date?: string } } | null
+      if (!row || row.gym_sessions?.user_id !== userId) return errJson('Set no encontrado o sin permisos')
 
-        const ownerId = (existing as { gym_sessions?: { user_id?: string } } | null)?.gym_sessions?.user_id
-        if (!existing || ownerId !== userId) {
-          return JSON.stringify({ error: 'Set no encontrado o sin permisos' })
-        }
-
+      if (!v.value.confirmed) {
+        const changes = Object.entries(v.value.updates)
+          .map(([k, val]) => `${k}: ${(row as Record<string, unknown>)[k] ?? '—'} → ${val}`)
+          .join(', ')
+        return confirmJson(needsConfirmationPayload({
+          needed: true,
+          reason: 'edit_history',
+          summary: `Se corregiría la serie del ${row.gym_sessions?.date ?? 'registro'} (${changes}).`,
+        }))
+      }
+      return idempotentWrite(ctx, toolName, { set_id: v.value.set_id, ...v.value.updates }, async () => {
         const { data, error } = await supabase
           .from('session_sets')
-          .update(updates)
-          .eq('id', toolInput.set_id as string)
+          .update(v.value.updates)
+          .eq('id', v.value.set_id)
           .select()
           .single()
-        if (error) return JSON.stringify({ error: error.message })
-        return JSON.stringify({ success: true, data })
-      } catch (err) {
-        return JSON.stringify({ error: err instanceof Error ? err.message : 'Invalid input' })
-      }
+        if (error) return errJson(error.message)
+        return okJson({ success: true, data })
+      })
     }
 
     case 'get_weight_logs': {
-      const limit = (toolInput.limit as number) || 30
+      const limit = V.clampLimit(input.limit, 30, 90)
       const { data } = await supabase
         .from('weight_logs')
         .select('*')
         .eq('user_id', userId)
         .order('date', { ascending: false })
         .limit(limit)
-      return JSON.stringify(data || [])
+      return okJson(data || [])
     }
 
     case 'add_weight_log': {
-      try {
-        const weight_kg = validateNumber(toolInput.weight_kg, 'weight_kg', { min: 20, max: 300 })
+      const v = V.validateAddWeightLog(input, today)
+      if (!v.ok) return errJson(v.error)
+      assertToolMayWrite(toolName, 'weight_logs')
+
+      const [{ data: sameDate }, { data: latest }] = await Promise.all([
+        supabase.from('weight_logs').select('weight_kg').eq('user_id', userId).eq('date', v.value.date).maybeSingle(),
+        supabase.from('weight_logs').select('weight_kg').eq('user_id', userId).order('date', { ascending: false }).limit(1).maybeSingle(),
+      ])
+      const decision = weightConfirmation({
+        newKg: v.value.weight_kg,
+        date: v.value.date,
+        existingSameDateKg: sameDate ? Number((sameDate as { weight_kg: number }).weight_kg) : null,
+        latestKg: latest ? Number((latest as { weight_kg: number }).weight_kg) : null,
+      })
+      if (decision.needed && !v.value.confirmed) return confirmJson(needsConfirmationPayload(decision))
+
+      const { confirmed: _c, ...row } = v.value
+      return idempotentWrite(ctx, toolName, row, async () => {
         const { data, error } = await supabase
           .from('weight_logs')
-          .upsert({
-            user_id: userId,
-            date: (toolInput.date as string) || today,
-            weight_kg,
-            notes: toolInput.notes as string | undefined,
-          }, { onConflict: 'user_id,date' })
+          .upsert({ user_id: userId, ...row }, { onConflict: 'user_id,date' })
           .select()
           .single()
-        if (error) return JSON.stringify({ error: error.message })
-        return JSON.stringify({ success: true, data })
-      } catch (err) {
-        return JSON.stringify({ error: err instanceof Error ? err.message : 'Invalid input' })
-      }
+        if (error) return errJson(error.message)
+        return okJson({ success: true, data })
+      })
     }
 
     case 'get_habits_status': {
-      const { data: habits } = await supabase
-        .from('habits')
-        .select('*')
-        .eq('user_id', userId)
-        .eq('active', true)
-
-      const { data: logs } = await supabase
-        .from('habit_logs')
-        .select('*')
-        .eq('user_id', userId)
-        .eq('date', today)
-
-      return JSON.stringify({ habits: habits || [], todayLogs: logs || [] })
+      const [{ data: habits }, { data: logs }] = await Promise.all([
+        supabase.from('habits').select('*').eq('user_id', userId).eq('active', true),
+        supabase.from('habit_logs').select('*').eq('user_id', userId).eq('date', today),
+      ])
+      return okJson({ habits: habits || [], todayLogs: logs || [] })
     }
 
     case 'log_habit': {
-      try {
-        const value = toolInput.value !== undefined
-          ? validateNumber(toolInput.value, 'value', { min: 0, max: 1000, allowZero: true })
-          : undefined
+      const v = V.validateLogHabit(input)
+      if (!v.ok) return errJson(v.error)
+      assertToolMayWrite(toolName, 'habit_logs')
 
-        // Verify habit ownership before upsert
-        const { data: habit } = await supabase
-          .from('habits')
-          .select('user_id')
-          .eq('id', toolInput.habit_id as string)
-          .maybeSingle()
-
-        if (!habit || (habit as { user_id: string }).user_id !== userId) {
-          return JSON.stringify({ error: 'Hábito no encontrado o sin permisos' })
-        }
-
+      // Verify habit ownership before upsert
+      const { data: habit } = await supabase
+        .from('habits')
+        .select('user_id')
+        .eq('id', v.value.habit_id)
+        .maybeSingle()
+      if (!habit || (habit as { user_id: string }).user_id !== userId) {
+        return errJson('Hábito no encontrado o sin permisos')
+      }
+      return idempotentWrite(ctx, toolName, v.value, async () => {
         const { data, error } = await supabase
           .from('habit_logs')
           .upsert({
-            habit_id: toolInput.habit_id as string,
+            habit_id: v.value.habit_id,
             user_id: userId,
             date: today,
-            value,
-            completed: toolInput.completed as boolean ?? true,
+            value: v.value.value ?? undefined,
+            completed: v.value.completed,
           }, { onConflict: 'habit_id,date' })
           .select()
           .single()
-        if (error) return JSON.stringify({ error: error.message })
-        return JSON.stringify({ success: true, data })
-      } catch (err) {
-        return JSON.stringify({ error: err instanceof Error ? err.message : 'Invalid input' })
-      }
+        if (error) return errJson(error.message)
+        return okJson({ success: true, data })
+      })
     }
 
     case 'get_food_equivalents': {
-      const group = toolInput.group as FoodGroup
-      const equivalents = FOOD_EQUIVALENTS[group] || []
-      return JSON.stringify(equivalents)
+      const group = V.validateEnum(input.group, 'group', V.VALID_GROUPS)
+      if (!group.ok) return errJson(group.error)
+      return okJson(FOOD_EQUIVALENTS[group.value as FoodGroup] || [])
     }
 
     case 'get_daily_budget': {
-      // Check if user has active diet config
       const { data: dietConfig } = await supabase
         .from('diet_configs')
-        .select('*')
+        .select('verdura, fruta, carb, leguminosa, proteina, grasa')
         .eq('user_id', userId)
         .eq('active', true)
         .order('effective_date', { ascending: false })
         .limit(1)
-        .single()
-
-      const budget = dietConfig ? {
-        verdura: dietConfig.verdura,
-        fruta: dietConfig.fruta,
-        carb: dietConfig.carb,
-        leguminosa: dietConfig.leguminosa,
-        proteina: dietConfig.proteina,
-        grasa: dietConfig.grasa,
-      } : DAILY_BUDGET
-      return JSON.stringify(budget)
+        .maybeSingle()
+      return okJson(dietConfig ?? DAILY_BUDGET)
     }
 
     case 'get_routine_info': {
-      const routineType = toolInput.routine_type as string
-      const routine = ROUTINES[routineType]
-      if (!routine) return JSON.stringify({ error: 'Rutina no encontrada' })
-      return JSON.stringify(routine)
+      const routineType = V.validateEnum(input.routine_type, 'routine_type', ['upper_a', 'upper_b', 'lower_a', 'lower_b'] as const)
+      if (!routineType.ok) return errJson(routineType.error)
+      const routine = ROUTINES[routineType.value]
+      if (!routine) return errJson('Rutina no encontrada')
+      return okJson(routine)
     }
 
     case 'get_today_routine': {
       const { dayOfWeek } = getNowPartsInTimezone()
-      const routineType = ROUTINE_SCHEDULE[dayOfWeek]
-      if (routineType === 'rest') {
-        return JSON.stringify({ type: 'rest', message: 'Hoy es día de descanso' })
-      }
-      const routine = ROUTINES[routineType]
-      return JSON.stringify({ type: routineType, routine })
+      const r = await resolveTodayRoutine(supabase, userId, today, dayOfWeek)
+      if (r.rest) return okJson({ type: 'rest', message: 'Hoy es día de descanso', source: r.source, routine_name: r.routine_name })
+      return okJson(r)
     }
 
     default:
-      return JSON.stringify({ error: `Herramienta desconocida: ${toolName}` })
+      return errJson(`Herramienta desconocida: ${toolName}`)
   }
 }
 
 // Coach personality presets — two independent axes the user picks in Settings.
-type CoachTone = 'sereno' | 'cercano' | 'directo' | 'academico'
-type CoachStyle = 'estricto' | 'equilibrado' | 'animador'
-
 const TONE_DIRECTIVES: Record<CoachTone, string> = {
   sereno:
     'Tono: pausado y editorial. Frases medidas, sin floritura, sin signos de exclamación. Como un coach que ha visto todo y no se altera.',
@@ -625,161 +582,6 @@ const STYLE_DIRECTIVES: Record<CoachStyle, string> = {
     'Estilo de coaching: directo pero amable. Sugiere ajustes con calma, no juzga. Si el usuario se excede, ofrece un siguiente paso útil sin dramatismo.',
   animador:
     'Estilo de coaching: celebra el proceso. Cuando el usuario se excede, encuentra el aprendizaje y vuelve al plan. Refuerza lo que ya está haciendo bien antes de sugerir un cambio.',
-}
-
-// Patient context for Coach AI
-interface PatientContext {
-  hasPractitioner: boolean
-  practitionerName?: string
-  clinicName?: string
-  dailyBudget: {
-    verdura: number
-    fruta: number
-    carb: number
-    leguminosa: number
-    proteina: number
-    grasa: number
-  }
-  activeMeals: Record<string, boolean>
-  todayProgress: {
-    verdura: number
-    fruta: number
-    carb: number
-    leguminosa: number
-    proteina: number
-    grasa: number
-  }
-  currentWeight?: number
-  goalWeight?: number
-  weightChange30d?: number
-  prescriptionNotes?: string
-  coachTone: CoachTone
-  coachStyle: CoachStyle
-}
-
-async function getPatientContext(
-  supabase: SupabaseClient,
-  userId: string
-): Promise<PatientContext> {
-  const today = getTodayInTimezone()
-
-  // Check if user has an active practitioner relationship
-  const { data: relationship } = await supabase
-    .from('practitioner_patients')
-    .select(`
-      status,
-      practitioners (
-        display_name,
-        clinic_name
-      )
-    `)
-    .eq('patient_id', userId)
-    .eq('status', 'active')
-    .maybeSingle()
-
-  // Get active diet config
-  const { data: dietConfig } = await supabase
-    .from('diet_configs')
-    .select('*')
-    .eq('user_id', userId)
-    .eq('active', true)
-    .order('effective_date', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-
-  // Get today's food logs for progress
-  const { data: todayLogs } = await supabase
-    .from('food_logs')
-    .select('group_type, quantity')
-    .eq('user_id', userId)
-    .eq('date', today)
-
-  // Calculate today's progress
-  const progress = {
-    verdura: 0,
-    fruta: 0,
-    carb: 0,
-    leguminosa: 0,
-    proteina: 0,
-    grasa: 0,
-  }
-  if (todayLogs) {
-    todayLogs.forEach((log: { group_type: FoodGroup; quantity: number }) => {
-      if (log.group_type in progress) {
-        progress[log.group_type as keyof typeof progress] += log.quantity
-      }
-    })
-  }
-
-  // Get current weight and 30-day change
-  const { data: weightLogs } = await supabase
-    .from('weight_logs')
-    .select('weight_kg, date')
-    .eq('user_id', userId)
-    .order('date', { ascending: false })
-    .limit(30)
-
-  let currentWeight: number | undefined
-  let weightChange30d: number | undefined
-  if (weightLogs && weightLogs.length > 0) {
-    currentWeight = weightLogs[0].weight_kg
-    if (weightLogs.length > 1 && currentWeight !== undefined) {
-      const oldestWeight = weightLogs[weightLogs.length - 1].weight_kg
-      weightChange30d = currentWeight - oldestWeight
-    }
-  }
-
-  // Get goal weight + coach personality preferences from user profile
-  const { data: profile } = await supabase
-    .from('user_profiles')
-    .select('goal_weight_kg, coach_tone, coach_style')
-    .eq('user_id', userId)
-    .maybeSingle()
-
-  // Build default budget
-  const defaultBudget = {
-    verdura: 4,
-    fruta: 2,
-    carb: 4,
-    leguminosa: 1,
-    proteina: 8,
-    grasa: 6,
-  }
-
-  // Build active meals (default all enabled)
-  const defaultActiveMeals = {
-    desayuno: true,
-    snack1: true,
-    comida: true,
-    snack2: true,
-    cena: true,
-    snack3: true,
-  }
-
-  // Cast practitioners to single object (Supabase returns it as array for joins)
-  const practitioner = relationship?.practitioners as unknown as { display_name: string; clinic_name: string } | null
-
-  return {
-    hasPractitioner: !!relationship && !!practitioner,
-    practitionerName: practitioner?.display_name,
-    clinicName: practitioner?.clinic_name,
-    dailyBudget: dietConfig ? {
-      verdura: dietConfig.verdura,
-      fruta: dietConfig.fruta,
-      carb: dietConfig.carb,
-      leguminosa: dietConfig.leguminosa,
-      proteina: dietConfig.proteina,
-      grasa: dietConfig.grasa,
-    } : defaultBudget,
-    activeMeals: dietConfig?.active_meals || defaultActiveMeals,
-    todayProgress: progress,
-    currentWeight,
-    goalWeight: profile?.goal_weight_kg,
-    weightChange30d,
-    prescriptionNotes: dietConfig?.notes,
-    coachTone: (profile?.coach_tone as CoachTone | undefined) || 'sereno',
-    coachStyle: (profile?.coach_style as CoachStyle | undefined) || 'equilibrado',
-  }
 }
 
 // Manual Spanish date formatting — toLocaleDateString('es-MX') is unreliable
@@ -859,7 +661,7 @@ ${context.weightChange30d !== undefined ? `- Cambio últimos 30 días: ${context
 
   // Build active meals section
   const activeMealsList = Object.entries(context.activeMeals)
-    .filter(([_, enabled]) => enabled)
+    .filter(([, enabled]) => enabled)
     .map(([meal]) => meal)
 
   const mealsSection = `
@@ -874,8 +676,15 @@ ${activeMealsList.includes('snack3') ? '- snack3 (antes de dormir)' : ''}`
   // Personality preset directives picked by the user in Settings
   const personalitySection = `
 PERSONALIDAD (estos dos rasgos son el filtro principal sobre todo lo demás del estilo):
-${TONE_DIRECTIVES[context.coachTone]}
-${STYLE_DIRECTIVES[context.coachStyle]}`
+${TONE_DIRECTIVES[context.coachTone] ?? TONE_DIRECTIVES.sereno}
+${STYLE_DIRECTIVES[context.coachStyle] ?? STYLE_DIRECTIVES.equilibrado}`
+
+  const writeRulesSection = `
+REGLAS DE ESCRITURA (obligatorias):
+- No puedes modificar el plan alimenticio, los objetivos de macros, la rutina ni la relación con el profesional: no tienes herramientas para eso. Si el usuario lo pide, dile que lo ajuste ${context.hasPractitioner ? 'con su profesional' : 'desde Ajustes en la app'}.
+- Para borrar un registro, corregir una serie ya guardada o cuando una herramienta responda needs_confirmation: explica el cambio en una frase y pregunta. Solo vuelve a llamar con confirmed: true si el usuario lo confirma de forma explícita.
+- Usa únicamente IDs que te hayan devuelto las herramientas de consulta; nunca los inventes.
+- Si una herramienta devuelve error, dilo con naturalidad y no insistas con los mismos datos.`
 
   return `Eres el Coach AI personal de FitKis, una app de fitness y nutrición. Tu nombre es Coach Fit.
 
@@ -891,10 +700,12 @@ LIMITACIONES MÉDICAS Y FUENTES (importante):
 ${personalitySection}
 ${dateSection}
 ${practitionerSection}
+${renderStructuredContext(context)}
 ${budgetSection}
 ${progressSection}
 ${weightSection}
 ${mealsSection}
+${writeRulesSection}
 
 Un equivalente es una porción estándar de un alimento. Por ejemplo:
 - 1 huevo = 1 proteína
@@ -966,114 +777,101 @@ export async function POST(request: Request) {
       )
     }
 
-    const { messages } = await request.json()
+    const raw = await request.json().catch(() => null)
+    const parsed = parseChatBody(raw, request.headers.get('idempotency-key'))
+    if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status })
+    const { messages, conversationId, clientKey } = parsed.value
 
-    // Bound the payload — prevents a malicious or runaway client from
-    // sending a 500-msg / 10KB-each history that burns Anthropic tokens
-    // unbounded. Limits are generous for normal usage.
-    if (!Array.isArray(messages) || messages.length === 0) {
-      return NextResponse.json({ error: 'messages requerido' }, { status: 400 })
-    }
-    if (messages.length > 50) {
-      return NextResponse.json({ error: 'Historial demasiado largo' }, { status: 413 })
-    }
-    for (const m of messages) {
-      if (typeof m?.content === 'string' && m.content.length > 8000) {
-        return NextResponse.json({ error: 'Mensaje demasiado largo' }, { status: 413 })
+    // Conversación persistente (opcional). Si la tabla no existe en este
+    // entorno, se ignora y el chat sigue sin historial.
+    let persistTo: string | null = null
+    if (conversationId) {
+      const conv = await getConversation(supabase, user.id, conversationId, 1)
+      if (conv.status === 'not_found') {
+        return NextResponse.json({ error: 'Conversación no encontrada' }, { status: 404 })
       }
+      if (conv.status === 'ok') persistTo = conversationId
     }
+
+    const today = getTodayInTimezone()
 
     // Get patient context for personalized system prompt.
     // If any query fails (missing table, RLS, etc.), fall back to defaults so
     // the chat still works.
     let patientContext: PatientContext
     try {
-      patientContext = await getPatientContext(supabase, user.id)
+      patientContext = await getPatientContext(supabase, user.id, today)
     } catch (ctxErr) {
       console.error('getPatientContext failed, using defaults:', ctxErr)
-      patientContext = {
-        hasPractitioner: false,
-        dailyBudget: { verdura: 4, fruta: 2, carb: 4, leguminosa: 1, proteina: 8, grasa: 6 },
-        activeMeals: { desayuno: true, snack1: true, comida: true, snack2: true, cena: true, snack3: true },
-        todayProgress: { verdura: 0, fruta: 0, carb: 0, leguminosa: 0, proteina: 0, grasa: 0 },
-        coachTone: 'sereno',
-        coachStyle: 'equilibrado',
-      }
+      patientContext = defaultPatientContext()
     }
     const systemPrompt = buildSystemPrompt(patientContext)
 
-    // Maintain conversation history through tool-use loop
-    let conversationMessages = [...messages]
+    const toolCtx: ToolCtx = {
+      supabase,
+      userId: user.id,
+      today,
+      requestKey: deriveRequestKey({ userId: user.id, messages, clientKey, nowMs: Date.now() }),
+    }
 
-    // Initial call to Claude (with retry + fallback model on overload)
-    let response: Anthropic.Message
-    let modelUsed: string
-    ;({ response, modelUsed } = await callClaudeWithFallback({
-      max_tokens: 1024,
-      system: systemPrompt,
-      tools: cachedTools,
-      messages: conversationMessages,
-    }))
-
-    await logUsage(adminSupabase, {
-      user_id: user.id,
-      endpoint: 'chat',
-      model: modelUsed,
-      ...extractCacheUsage(response),
-    })
-
-    // Process tool calls in a loop
-    while (response.stop_reason === 'tool_use') {
-      const toolUseBlocks = response.content.filter(
-        (block): block is Anthropic.ToolUseBlock => block.type === 'tool_use'
-      )
-
-      const toolResults: Anthropic.ToolResultBlockParam[] = []
-
-      for (const toolUse of toolUseBlocks) {
-        const result = await executeTool(
-          toolUse.name,
-          toolUse.input as Record<string, unknown>,
-          supabase,
-          user.id
-        )
-        toolResults.push({
-          type: 'tool_result',
-          tool_use_id: toolUse.id,
-          content: result,
-        })
-      }
-
-      // Add assistant response and tool results to conversation history
-      conversationMessages = [
-        ...conversationMessages,
-        { role: 'assistant' as const, content: response.content },
-        { role: 'user' as const, content: toolResults },
-      ]
-
-      // Continue the conversation with full history
-      ;({ response, modelUsed } = await callClaudeWithFallback({
+    const callModel: CallModel = async (msgs, { finalTextOnly }) => {
+      const { response, modelUsed } = await callClaudeWithFallback({
         max_tokens: 1024,
         system: systemPrompt,
         tools: cachedTools,
-        messages: conversationMessages,
-      }))
+        messages: msgs,
+        // Al agotar las rondas el modelo debe contestar en texto con lo que tiene.
+        ...(finalTextOnly ? { tool_choice: { type: 'none' as const } } : {}),
+      })
       await logUsage(adminSupabase, {
         user_id: user.id,
         endpoint: 'chat',
         model: modelUsed,
         ...extractCacheUsage(response),
       })
+      return response
     }
+
+    let pendingConfirmation = false
+    const runTool: RunTool = async (block) => {
+      try {
+        const outcome = await executeTool(block.name, block.input, toolCtx)
+        if (outcome.needsConfirmation) pendingConfirmation = true
+        return outcome
+      } catch (err) {
+        if (err instanceof ToolPolicyError) {
+          console.error('[chat] tool policy violation:', err.message)
+          return errJson('Operación no permitida')
+        }
+        console.error(`[chat] tool ${block.name} failed:`, err)
+        return errJson('No se pudo completar la operación')
+      }
+    }
+
+    const { response, rounds, hitLimit } = await runToolLoop({ messages, callModel, runTool })
+    if (hitLimit) console.warn(`[chat] tool loop limit reached (rounds=${rounds}) user=${user.id}`)
 
     // Extract text response
     const textContent = response.content.find(
       (block): block is Anthropic.TextBlock => block.type === 'text'
     )
+    const message =
+      textContent?.text ||
+      (hitLimit
+        ? 'Hice varias consultas y no alcancé a terminar. ¿Me das un poco más de detalle?'
+        : 'No pude generar una respuesta. Intenta de nuevo.')
+
+    let persistedConversation: string | null = null
+    if (persistTo) {
+      const saved = await persistExchange(supabase, user.id, persistTo, messages[messages.length - 1].content, message)
+      if (saved.status === 'ok') persistedConversation = persistTo
+    }
 
     return NextResponse.json({
-      message: textContent?.text || 'No response',
+      message,
       role: 'assistant',
+      ...(persistedConversation ? { conversation_id: persistedConversation } : {}),
+      ...(pendingConfirmation ? { pending_confirmation: true } : {}),
     })
 
   } catch (error) {

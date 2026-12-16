@@ -2,6 +2,7 @@ import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { getBusyBlocks } from '@/lib/clinic/google-calendar'
+import { isUuid, isISODate } from '@/lib/coach/validation'
 
 /**
  * GET /api/available-slots/[practitionerId]/[date]
@@ -28,6 +29,11 @@ export async function GET(
 
   const { practitionerId, date } = params
 
+  // Endpoint público: parámetros estrictos antes de tocar BD o Google Calendar.
+  if (!isUuid(practitionerId) || !isISODate(date)) {
+    return NextResponse.json({ error: 'Parámetros inválidos.' }, { status: 400 })
+  }
+
   const [slotsResult, calendarBusy] = await Promise.all([
     supabase
       .from('appointment_slots')
@@ -39,7 +45,8 @@ export async function GET(
   ])
 
   if (slotsResult.error) {
-    return NextResponse.json({ error: slotsResult.error.message }, { status: 500 })
+    console.error('available-slots:', slotsResult.error.code, slotsResult.error.message)
+    return NextResponse.json({ error: 'No se pudo consultar la disponibilidad.' }, { status: 500 })
   }
 
   // Convertir bloques de Google Calendar al mismo shape que appointment_slots

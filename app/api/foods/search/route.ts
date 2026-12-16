@@ -4,10 +4,16 @@
 // Búsqueda de alimentos con macros vía FatSecret. Lo consume fitkis-mobile
 // (Bearer JWT) y el portal (cookie). Requiere usuario autenticado para no
 // exponer nuestra cuota de FatSecret.
+//
+// FatSecret es opcional: sin credenciales o con la IP rechazada responde 503
+// con `code` (fatsecret_not_configured | fatsecret_ip_not_allowed |
+// fatsecret_auth), 504 en timeout y 502 en otros errores del proveedor. El
+// móvil trata cualquier !ok como "usa SMAE local". Ver lib/fatsecret.ts sobre
+// las IPs de Vercel.
 
 import { NextResponse } from 'next/server'
 import { getAuthedUser } from '@/lib/api-auth'
-import { searchFoods } from '@/lib/fatsecret'
+import { searchFoods, fatSecretErrorResponse, FatSecretError } from '@/lib/fatsecret'
 
 // La app nativa no necesita CORS. Solo en desarrollo dejamos pasar a
 // fitkis-mobile corriendo en el navegador (expo start --web).
@@ -38,11 +44,17 @@ export async function GET(request: Request) {
   }
   const limit = Math.min(Math.max(parseInt(searchParams.get('limit') ?? '20', 10) || 20, 1), 50)
 
+  if (q.length > 100) {
+    return NextResponse.json({ error: 'Búsqueda demasiado larga (máx. 100 caracteres)' }, { status: 400, headers })
+  }
+
   try {
     const foods = await searchFoods(q, limit)
     return NextResponse.json({ foods, source: 'fatsecret' }, { headers })
   } catch (e) {
-    console.error('[foods/search]', e)
-    return NextResponse.json({ error: 'No se pudo consultar la base de alimentos' }, { status: 502, headers })
+    const { status, body } = fatSecretErrorResponse(e)
+    const kind = e instanceof FatSecretError ? e.kind : 'unknown'
+    console.error(`[foods/search] ${kind}:`, e instanceof Error ? e.message : String(e))
+    return NextResponse.json(body, { status, headers })
   }
 }

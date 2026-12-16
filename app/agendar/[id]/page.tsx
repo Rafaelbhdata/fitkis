@@ -12,6 +12,7 @@ import {
   dateToDayKey, isSlotOccupied,
   type OccupiedSlot, type WeekSchedule,
 } from '@/lib/clinic/calendar-utils'
+import { HONEYPOT_FIELD } from '@/lib/booking/validation'
 
 type PractitionerPublic = {
   id: string
@@ -50,35 +51,45 @@ export default function BookingPage({ params }: { params: { id: string } }) {
   const [name,         setName]         = useState('')
   const [email,        setEmail]        = useState('')
   const [notes,        setNotes]        = useState('')
+  // Honeypot anti-bots: campo oculto que una persona nunca llena.
+  const [trap,         setTrap]         = useState('')
   const [submitting,   setSubmitting]   = useState(false)
   const [formErr,      setFormErr]      = useState<string | null>(null)
   const [booked,       setBooked]       = useState<{ starts_at: string; duration_minutes: number; practitioner_name: string } | null>(null)
 
   useEffect(() => {
-    supabase
-      .from('practitioners')
-      .select('id, display_name, specialty, clinic_name, schedule, default_duration')
-      .eq('id', practitionerId)
-      .eq('active', true)
-      .maybeSingle()
-      .then(({ data, error }) => {
-        if (error) {
-          // Fallback: columnas schedule/default_duration aún no migradas en producción
-          supabase
-            .from('practitioners')
-            .select('id, display_name, specialty, clinic_name')
-            .eq('id', practitionerId)
-            .eq('active', true)
-            .maybeSingle()
-            .then(({ data: d2 }) => {
-              setPrac(d2 ? { ...(d2 as Omit<PractitionerPublic, 'schedule' | 'default_duration'>), schedule: null, default_duration: 60 } : null)
-              setStep('calendar')
-            })
-        } else {
-          setPrac(data as PractitionerPublic | null)
-          setStep('calendar')
-        }
-      })
+    // Vista pública con columnas mínimas (migración 049). Si el entorno aún no
+    // la tiene, se cae a la tabla (la policy pública vieja sigue vigente ahí).
+    const COLS = 'id, display_name, specialty, clinic_name, schedule, default_duration'
+    const load = async () => {
+      const viaView = await supabase
+        .from('practitioners_public')
+        .select(COLS)
+        .eq('id', practitionerId)
+        .maybeSingle()
+      if (!viaView.error) return viaView.data as PractitionerPublic | null
+
+      const viaTable = await supabase
+        .from('practitioners')
+        .select(COLS)
+        .eq('id', practitionerId)
+        .eq('active', true)
+        .maybeSingle()
+      if (!viaTable.error) return viaTable.data as PractitionerPublic | null
+
+      // Fallback: columnas schedule/default_duration aún no migradas
+      const { data: d2 } = await supabase
+        .from('practitioners')
+        .select('id, display_name, specialty, clinic_name')
+        .eq('id', practitionerId)
+        .eq('active', true)
+        .maybeSingle()
+      return d2 ? { ...(d2 as Omit<PractitionerPublic, 'schedule' | 'default_duration'>), schedule: null, default_duration: 60 } : null
+    }
+    load().then((p) => {
+      setPrac(p)
+      setStep('calendar')
+    })
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [practitionerId])
 
@@ -111,6 +122,7 @@ export default function BookingPage({ params }: { params: { id: string } }) {
         starts_at:       new Date(slot).toISOString(),
         notes:           notes.trim() || undefined,
         reschedule_id:   rescheduleId,
+        [HONEYPOT_FIELD]: trap || undefined,
       }),
     })
     const json = await res.json()
@@ -376,6 +388,12 @@ export default function BookingPage({ params }: { params: { id: string } }) {
           </div>
 
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', top: 'auto', width: 1, height: 1, overflow: 'hidden' }}>
+              <label>
+                No llenar este campo
+                <input type="text" name={HONEYPOT_FIELD} tabIndex={-1} autoComplete="off" value={trap} onChange={e => setTrap(e.target.value)} />
+              </label>
+            </div>
             {[
               { label: 'Nombre completo *', type: 'text',  val: name,  set: setName,  ph: 'Tu nombre' },
               { label: 'Email *',           type: 'email', val: email, set: setEmail, ph: 'tu@email.com' },

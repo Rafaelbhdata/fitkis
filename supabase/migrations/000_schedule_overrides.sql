@@ -1,3 +1,7 @@
+-- (2026-12-15) Antes "schedule_overrides.sql" sin prefijo: el CLI lo saltaba y 012
+-- fallaba en el replay local. Prefijo 000 porque solo depende de auth.users
+-- y así el orden de archivo = orden de versión. En prod ya está aplicada.
+
 -- Tabla para overrides de rutina por día
 CREATE TABLE IF NOT EXISTS schedule_overrides (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
