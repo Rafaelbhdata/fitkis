@@ -29,7 +29,10 @@ app/
   api/
     admin/professional       — PATCH activar/desactivar nutrióloga
     available-slots/[id]/[d] — GET slots ocupados del día
-    book-appointment         — POST crear cita
+    book-appointment         — POST crear cita (validación estricta + honeypot + rate limit)
+    chat                     — POST coach IA (móvil); loop acotado, confirmación, idempotencia
+    coach/conversations      — GET/POST historial del coach; [id] GET/DELETE
+    foods/search             — GET FatSecret (opcional; 503 si no está disponible)
     invite-patient           — POST invitar paciente (existente o nuevo via inviteUserByEmail)
                                 + envía push si !wasNew (fire-and-forget)
     invite-professional      — POST magic link al nuevo profesional
@@ -128,7 +131,8 @@ diet_configs:
 
 gym_sessions:
   user_id, date (DATE)
-  routine_type ∈ upper_a|upper_b|lower_a|lower_b
+  routine_type TEXT — en prod aún con el CHECK legacy upper_a|upper_b|lower_a|lower_b
+                 (047 lo cambia a longitud 1..64; ver Athlete 360)
   cardio_minutes, cardio_speed, notes
 
 session_sets:
@@ -180,7 +184,22 @@ is_practitioner_of_pending_or_active(patient_uuid) → BOOLEAN  (mig 014)
 
 ## Migraciones
 
-Aplicadas: **001–041** + `schedule_overrides.sql`
+> **Estado real verificado el 15 dic 2026** (OpenAPI de prod, solo lectura — ver
+> `docs/schema/prod-snapshot-2026-12-15.md`). Lo que decía esta sección antes era incorrecto.
+
+Aplicadas en prod: **001–042** + `000_schedule_overrides.sql` (antes `schedule_overrides.sql`)
++ `20260525130000_ai_usage_logs.sql`, con deriva (columnas/tablas creadas desde el dashboard
+que no estaban en ninguna migración; la cubre `043_baseline_drift.sql`).
+
+- **042 SÍ está aplicada** (existen `practitioners.kind`, `patient_routines*`, `is_practitioner_of_kind*`).
+- **`20260601120000_practitioner_smae_overrides` NO está aplicada** (la tabla no existe) y **no está en
+  `feat/athlete360`** — vive en `wip/smae-entrenador-fatsecret-2026-12-15`. Renombra `food_equivalents`:
+  evaluarla aparte antes de aplicarla.
+- **014 no se refleja en prod**: `is_practitioner_of_pending_or_active` no existe (sus policies las
+  reemplazó 042). `progress_photos.notes` (004) tampoco existe en prod.
+- **Pendientes de aplicar en prod (requieren autorización de Rafael): 043–049** (sección Athlete 360).
+- El historial de migraciones del CLI en prod no es confiable (se aplicaron a mano en el SQL editor):
+  **no usar `supabase db push`** contra prod sin revisar `supabase_migrations.schema_migrations`.
 
 Recientes (Fase 3):
 - `033_practitioners_alert_thresholds.sql` — umbrales en BD
@@ -239,6 +258,65 @@ Recientes (Fase 3):
 - `APP_TZ`, `getTodayInTimezone()`, `formatDateISOInTimezone()`, `shiftDateISO()`
 - `getNowPartsInTimezone()` (hour/minute/dayOfWeek), `getHourMinuteInTimezone()`, `getDayOfWeekInTimezone()`, `fmtTimeCDMX()`
 Crítico porque Vercel corre en UTC: `new Date().getHours()` o `.toISOString().split('T')[0]` server-side daban "mañana" después de las 18:00 CDMX. Filtros Supabase contra `timestamptz` usan offset explícito `-06:00`.
+
+---
+
+## Athlete 360 — Frente A: datos, migraciones y seguridad (15 dic 2026, rama `feat/athlete360-a`)
+
+Contrato de datos: `fitkis-mobile/docs/DATABASE_CHANGES.md` (fuente de verdad entre frentes).
+Snapshot de prod y deriva: `docs/schema/prod-snapshot-2026-12-15.md`. Consultas de verificación
+de solo lectura para el SQL editor: `docs/schema/prod-verification-queries.sql` (correr antes de aplicar).
+
+**Migraciones nuevas (probadas en Supabase local, NO aplicadas en prod):**
+
+| Archivo | Qué hace |
+|---|---|
+| `043_baseline_drift.sql` | Deriva real de prod, idempotente y condicional (no-op en prod): `user_profiles.tier/goal_*/birth_date/gender/*_other`, enum `patient_goal_type`, `weight_logs` composición, `favorite_meals.meal` nullable, `notification_prefs`, RPC `get_practitioner_patients` (solo si falta), CHECK `food_logs.meal` (solo si falta). |
+| `044_nutrition_entries_targets.sql` | `food_entries`; `food_logs.entry_id` (FK compuesta `(entry_id,user_id)` → `food_entries(id,user_id)` ON DELETE CASCADE); `diet_configs.plan_mode/*_target/target_source/calc_meta`. |
+| `045_wellness.sql` | `daily_checkins`, `hydration_logs`, `supplements`, `supplement_logs`, `journal_entries.kind`, `user_profiles.hydration_target_ml`; **retira** la policy de 012 que dejaba al profesional leer el journal. |
+| `046_assessment.sql` | `athlete_assessments`; perfil: `activity_level` (CHECK sedentary/light/moderate/active/very_active), `units`, `locale`, `primary_sport`, `secondary_sports`, `goals_secondary`, `target_date`. |
+| `047_training.sql` | CHECK legacy de `gym_sessions.routine_type` eliminado **por definición** + CHECK de longitud; `session_sets.rpe/rir/unit`; `cardio_sessions`; `training_plan_versions` (`blueprint_key` → `routine_blueprints.template_key`). |
+| `048_coach_conversations.sql` | `coach_conversations`, `coach_messages`, `coach_tool_writes` (solo dueño). |
+| `049_security_hardening.sql` | Vista `practitioners_public` + se retira la policy pública de `practitioners` (reemplazada por "pacientes vinculados"); se revoca escritura de anon/authenticated sobre `appointment_slots`; `SET search_path` en funciones SECURITY DEFINER; `booking_rate_limits`. |
+
+Replay local: `schedule_overrides.sql` → `000_schedule_overrides.sql` (el CLI lo saltaba y 012
+fallaba) y 023 agrega `display_name` con IF NOT EXISTS. `supabase/config.toml` usa puertos 5742x.
+
+**Verificación local (reproducible):**
+- `npx supabase start && npx supabase db reset` → aplica 000–049 sin errores.
+- `node scripts/verify-rls-local.mjs` → 97 verificaciones RLS (dueño / otro atleta / profesional
+  vinculado y no vinculado / anon, journal y coach privados, FKs compuestas, compatibilidad con la
+  app publicada y el portal).
+- `scripts/smoke-api-local.mjs` → 26 verificaciones HTTP contra `next dev` con Supabase local (instrucciones en el archivo).
+
+**Hallazgo de seguridad para prod (urgente):** `appointment_slots` es una vista `security_invoker=false`
+auto-actualizable; con los privilegios por default de Supabase, `anon` puede hacer UPDATE/DELETE de citas
+reales a través de ella (demostrado en local). Lo corrige 049; verificar en prod con la consulta 5.
+
+**API (web):**
+- `/api/chat`: loop acotado (6 rondas / 24 tools, cierre con `tool_choice: none`), validación de inputs
+  de tools y del payload (solo texto user/assistant), confirmación explícita (`needs_confirmation`
+  salvo `confirmed: true`) para borrar, corregir series y sobrescribir/cambiar mucho el peso,
+  idempotencia en `coach_tool_writes` (`Idempotency-Key` o `request_id`, o clave derivada), política
+  "ninguna tool escribe diet_configs/prescripciones", contexto mínimo (plan, macros de `food_entries`,
+  objetivo/dieta/alergias), `get_today_routine` con la rutina real. Body opcional `conversation_id`;
+  respuesta `{ message, role }` + opcionales `conversation_id`, `pending_confirmation`.
+- `/api/coach/conversations` (GET/POST) y `/api/coach/conversations/[id]` (GET/DELETE); 503
+  `feature_unavailable` si la tabla no existe.
+- `/api/book-appointment`: validación estricta, honeypot `website_hp`, rate limit IP (10/10 min, 40/día)
+  y email (3/h, 8/día) con hashes, escape HTML del correo, `reschedule_id` solo cancela citas del mismo
+  profesional en `rescheduling`. Respuestas `{ appointment }` / `{ error }` sin cambios (+ 429).
+- `/api/patient-tier`, `/api/patient-goals`: solo relación `status='active'`.
+- `/agendar/[id]` y `loadPractitionerPublic`: leen `practitioners_public` (fallback a la tabla).
+- `/api/foods/search`: FatSecret opcional → 503 `fatsecret_not_configured|fatsecret_ip_not_allowed|fatsecret_auth`,
+  504 timeout, 502 upstream. **IPs de Vercel:** las funciones salen por IPs dinámicas compartidas; el
+  whitelist de FatSecret no es viable sin IP fija (proxy de salida / Vercel Secure Compute) o sin que
+  FatSecret quite la restricción en el plan. No se relajó nada del proveedor.
+
+Nueva env opcional: `RATE_LIMIT_SALT` (sal de los hashes de rate limit; hay default).
+
+**Pendiente (requiere a Rafael):** correr `prod-verification-queries.sql`, autorizar 043–049 en prod
+(orden 043→049), decidir si `journal_entries` debe permitir mañana+noche el mismo día (hoy UNIQUE(user_id,date)).
 
 ---
 
@@ -306,6 +384,10 @@ GOOGLE_CALENDAR_CLIENT_SECRET
 GOOGLE_CALENDAR_REDIRECT_URI   # https://fitkis.com/api/auth/google-calendar/callback
 CALENDAR_WRITE_ENABLED         # 'true' para activar creación de eventos en Google
                                # (requiere re-verificación de scope calendar.events)
+ANTHROPIC_API_KEY              # coach IA y análisis con IA
+FATSECRET_CLIENT_ID            # opcional; sin esto /api/foods/search responde 503
+FATSECRET_CLIENT_SECRET
+RATE_LIMIT_SALT                # opcional; sal de hashes de rate limit del booking
 ```
 
 ---
