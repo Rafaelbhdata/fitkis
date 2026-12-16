@@ -53,7 +53,8 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- ---------------------------------------------------------------------------
--- 2. food_logs.entry_id → food_entries(id) ON DELETE CASCADE
+-- 2. food_logs.entry_id → food_entries(id) ON DELETE CASCADE (confirmado con
+--    C1: borrar la food_entry borra sus filas de food_logs)
 --    FK compuesta (entry_id, user_id) → (id, user_id): impide que un usuario
 --    cuelgue sus filas de la entrada de otro (las FK no pasan por RLS).
 --    MATCH SIMPLE: con entry_id NULL (filas viejas) no se valida nada.

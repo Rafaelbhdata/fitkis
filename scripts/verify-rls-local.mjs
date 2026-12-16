@@ -202,6 +202,12 @@ async function main() {
   check('portal: nutrióloga registra weight_logs con composición', !eW, eW?.message)
   const prof = await selectCount(P.client, 'user_profiles', (q) => q.eq('user_id', A.id))
   check('portal: nutrióloga lee user_profiles del paciente', prof.count === 1, `filas=${prof.count}`)
+  const { error: eAct } = await A.client.from('user_profiles').update({ activity_level: 'moderate' }).eq('user_id', A.id)
+  check('contrato: activity_level acepta "moderate"', !eAct, eAct?.message)
+  const { error: eActBad } = await A.client.from('user_profiles').update({ activity_level: 'extreme' }).eq('user_id', A.id)
+  check('contrato: activity_level rechaza valores fuera de la lista', eActBad?.code === '23514', eActBad?.code)
+  const { data: tpv } = await A.client.from('training_plan_versions').select('blueprint_key, inputs').eq('user_id', A.id).single()
+  check('contrato: training_plan_versions.blueprint_key existe (NULL) e inputs se guarda', tpv?.blueprint_key === null && tpv?.inputs?.days === 3)
   const { data: profRow } = await A.client.from('user_profiles').select('tier, units, hydration_target_ml').eq('user_id', A.id).single()
   check('compat: user_profiles nuevo → tier pro, units metric, hydration_target_ml NULL',
     profRow?.tier === 'pro' && profRow?.units === 'metric' && profRow?.hydration_target_ml === null, JSON.stringify(profRow))

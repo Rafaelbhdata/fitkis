@@ -43,10 +43,11 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- Perfil: todo nullable. `units` con DEFAULT 'metric' (las filas existentes
 -- quedan en métrico, que es lo que la app asume hoy).
--- `activity_level` queda sin CHECK: los valores los define el motor
--- determinista del móvil (lib/nutrition) y se documentan en el contrato.
+-- `activity_level`: valores acordados con el motor determinista del móvil
+-- (lib/nutrition, factores de actividad).
 ALTER TABLE public.user_profiles
-  ADD COLUMN IF NOT EXISTS activity_level   TEXT,
+  ADD COLUMN IF NOT EXISTS activity_level   TEXT
+    CHECK (activity_level IN ('sedentary', 'light', 'moderate', 'active', 'very_active')),
   ADD COLUMN IF NOT EXISTS units            TEXT DEFAULT 'metric' CHECK (units IN ('metric', 'imperial')),
   ADD COLUMN IF NOT EXISTS locale           TEXT,
   ADD COLUMN IF NOT EXISTS primary_sport    TEXT,

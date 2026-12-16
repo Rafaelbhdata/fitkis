@@ -90,16 +90,17 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 --   patient_routines activa (profesional) > training_plan_versions activa >
 --   selección actual.
 --
--- Ajuste al contrato: routine_blueprints NO tiene columna id (su PK es
--- template_key TEXT), así que blueprint_id es TEXT → routine_blueprints
--- (template_key). En TypeScript sigue siendo `string | null`.
+-- Ajuste al contrato (coordinador, 15-dic): routine_blueprints NO tiene
+-- columna id (su PK es template_key TEXT, migración 020). La columna es
+-- blueprint_key TEXT → routine_blueprints(template_key). El motor (D1) además
+-- guarda la plantilla en inputs.template_key.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.training_plan_versions (
   id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id      UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   version      INTEGER NOT NULL CHECK (version >= 1),
   source       TEXT NOT NULL CHECK (source IN ('template_engine', 'professional', 'manual')),
-  blueprint_id TEXT REFERENCES public.routine_blueprints(template_key) ON DELETE SET NULL,
+  blueprint_key TEXT REFERENCES public.routine_blueprints(template_key) ON DELETE SET NULL,
   inputs       JSONB NOT NULL,
   rationale    JSONB,
   active       BOOLEAN NOT NULL DEFAULT true,
