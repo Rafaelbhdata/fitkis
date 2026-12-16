@@ -535,8 +535,10 @@ async function seedAthlete(key, a, pros) {
   // Extras por escenario
   if (a.scenario === 'independent') {
     await write('training_plan_versions', [{
-      user_id: userId, version: 1, source: 'template_engine', blueprint_id: a.template,
-      inputs: { goal: a.gym.goal, days_per_week: a.gym.days, equipment: a.gym.equipment, experience: a.gym.experience },
+      // blueprint_key (047 de Frente A; el contrato original decía blueprint_id uuid, que no
+      // puede referenciar routine_blueprints). La plantilla también va en inputs.template_key.
+      user_id: userId, version: 1, source: 'template_engine', blueprint_key: a.template,
+      inputs: { template_key: a.template, goal: a.gym.goal, days_per_week: a.gym.days, equipment: a.gym.equipment, experience: a.gym.experience },
       rationale: { summary: 'Full body 3 días: frecuencia 3x por grupo con volumen moderado para recomposición.' }, active: true, created_at: onboardedAt,
     }])
     const conv = crypto.randomUUID()
