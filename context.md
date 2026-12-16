@@ -225,6 +225,11 @@ Recientes (Fase 3):
 
 ## Notas de implementación
 
+**CORS de `/api/*` para la web de fitkis-mobile (16 dic 2026):**
+- `lib/cors.ts` + `middleware.ts`: solo `/api/*` y solo orígenes exactos (`DEFAULT_CORS_ALLOWED_ORIGINS` = `https://fitkis-mobile.expo.app`, + `CORS_ALLOWED_ORIGINS` opcional). Preflight `OPTIONS` de un origen permitido → 204 con `Allow-Origin` exacto, `Vary: Origin`, `Allow-Methods: GET, POST, OPTIONS`, `Allow-Headers: Authorization, Content-Type`, `Max-Age: 600`. Peticiones reales → `Access-Control-Allow-Origin` exacto. Sin `Allow-Credentials` (el cliente usa Bearer).
+- Sin header Origin (app nativa), mismo origen (portal) u origen ajeno → no se agrega nada; la auth no cambia. Next sobrescribe `Vary` en respuestas no-preflight (las rutas `/api` no se cachean en CDN). Tests: `__tests__/lib/cors.test.ts`.
+- Para qué: vista previa web navegable de la app (EAS Hosting) que usa el Product Owner con la cuenta demo. Ver `fitkis-mobile/docs/WEB_PREVIEW.md`.
+
 **Flow practitioner-patient (14 may 2026):**
 - **Invitar paciente existente** (`/api/invite-patient` con email que ya tiene cuenta): solo inserta `practitioner_patients` con `status='pending'`, devuelve `wasNew: false`. Después del insert, fire-and-forget `sendPushToUser(patientId, ...)` notifica al paciente.
 - **Invitar paciente nuevo**: `admin.auth.admin.inviteUserByEmail(email, { redirectTo: SITE_URL/download })` crea cuenta + manda magic link. Después inserta `practitioner_patients` con el nuevo `user_id`. El push NO aplica (todavía no hay token registrado); ve la card en dashboard cuando abre la app por primera vez via magic link.
@@ -392,6 +397,8 @@ ANTHROPIC_API_KEY              # coach IA y análisis con IA
 FATSECRET_CLIENT_ID            # opcional; sin esto /api/foods/search responde 503
 FATSECRET_CLIENT_SECRET
 RATE_LIMIT_SALT                # opcional; sal de hashes de rate limit del booking
+CORS_ALLOWED_ORIGINS           # opcional; orígenes EXACTOS extra para /api/* (coma-separado).
+                               # Por defecto solo https://fitkis-mobile.expo.app (lib/cors.ts)
 ```
 
 ---

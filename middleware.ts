@@ -1,7 +1,28 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { decideCors } from '@/lib/cors'
 
 export async function middleware(request: NextRequest) {
+  // CORS solo para /api/* y solo para orígenes exactos de lib/cors.ts (la web
+  // de fitkis-mobile). Sin Origin (app nativa) o mismo origen (portal) → 'none'
+  // y todo sigue exactamente igual que antes. No toca la autenticación.
+  const cors = decideCors({
+    method: request.method,
+    pathname: request.nextUrl.pathname,
+    origin: request.headers.get('origin'),
+  })
+  if (cors.kind === 'preflight') {
+    return new NextResponse(null, { status: 204, headers: cors.headers })
+  }
+
+  const response = await handle(request)
+  if (cors.kind === 'response') {
+    for (const [k, v] of Object.entries(cors.headers)) response.headers.set(k, v)
+  }
+  return response
+}
+
+async function handle(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
 
   const supabase = createServerClient(
