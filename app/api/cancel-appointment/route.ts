@@ -5,7 +5,9 @@
  * en Google Calendar (porque CALENDAR_WRITE_ENABLED estaba activo al
  * crearla), lo borra también.
  *
- * Auth: solo la nutrióloga dueña de la cita puede cancelarla.
+ * Auth: la nutrióloga dueña de la cita, o el paciente de la cita (por
+ * patient_id o por patient_email igual al email de su sesión). El paciente
+ * solo puede cancelar citas futuras que no estén ya canceladas.
  *
  * Body: { appointmentId: string }
  */
@@ -36,7 +38,7 @@ export async function POST(req: Request) {
   // Verificar ownership: la cita pertenece a una nutrióloga cuyo user_id == user.id
   const { data: appt } = await supabaseAdmin
     .from('appointments')
-    .select('id, practitioner_id, google_event_id, google_calendar_connection_id')
+    .select('id, practitioner_id, patient_id, patient_email, status, starts_at, google_event_id, google_calendar_connection_id')
     .eq('id', appointmentId)
     .maybeSingle()
 
@@ -48,8 +50,27 @@ export async function POST(req: Request) {
     .eq('id', (appt as { practitioner_id: string }).practitioner_id)
     .maybeSingle()
 
-  if (!prac || (prac as { user_id: string }).user_id !== user.id) {
+  const row = appt as {
+    patient_id?: string | null
+    patient_email?: string | null
+    status?: string | null
+    starts_at?: string | null
+  }
+  const isPractitioner = !!prac && (prac as { user_id: string }).user_id === user.id
+  const isPatient =
+    (!!row.patient_id && row.patient_id === user.id) ||
+    (!!row.patient_email && !!user.email && row.patient_email.toLowerCase() === user.email.toLowerCase())
+
+  if (!isPractitioner && !isPatient) {
     return NextResponse.json({ error: 'No autorizado' }, { status: 403 })
+  }
+  if (!isPractitioner) {
+    if (row.status === 'cancelled') {
+      return NextResponse.json({ error: 'La cita ya estaba cancelada' }, { status: 409 })
+    }
+    if (row.starts_at && new Date(row.starts_at).getTime() < Date.now()) {
+      return NextResponse.json({ error: 'No se puede cancelar una cita pasada' }, { status: 409 })
+    }
   }
 
   // Marcar cancelada en BD
