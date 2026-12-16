@@ -1028,18 +1028,29 @@ export async function loadAllAppointmentsForDay(
   return (data ?? []) as Appointment[]
 }
 
-/** Practitioner público (para la página de reservas) */
+/**
+ * Practitioner público (para la página de reservas). Lee la vista
+ * practitioners_public (columnas mínimas, migración 049); si el entorno aún no
+ * la tiene, cae a la tabla.
+ */
 export async function loadPractitionerPublic(
   supabase: SB,
   practitionerId: string,
 ): Promise<{ id: string; display_name: string; specialty: string; clinic_name: string | null } | null> {
+  type Row = { id: string; display_name: string; specialty: string; clinic_name: string | null }
+  const viaView = await supabase
+    .from('practitioners_public')
+    .select('id, display_name, specialty, clinic_name')
+    .eq('id', practitionerId)
+    .maybeSingle()
+  if (!viaView.error) return viaView.data as Row | null
   const { data } = await supabase
     .from('practitioners')
     .select('id, display_name, specialty, clinic_name')
     .eq('id', practitionerId)
     .eq('active', true)
     .maybeSingle()
-  return data as { id: string; display_name: string; specialty: string; clinic_name: string | null } | null
+  return data as Row | null
 }
 
 /** Reservar cita (usado desde la API pública — sin sesión de usuario) */
