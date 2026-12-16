@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { getAuthedUser } from '@/lib/api-auth'
+import { isUuid } from '@/lib/coach/validation'
 
 // Actualiza el tier (lite|pro) de un paciente. La nutrióloga solo puede
 // modificar pacientes con relación activa. Usa service role porque la
@@ -32,15 +33,21 @@ export async function POST(request: Request) {
   if (!patient_id) {
     return NextResponse.json({ error: 'Falta patient_id.' }, { status: 400 })
   }
+  if (!isUuid(patient_id)) {
+    return NextResponse.json({ error: 'patient_id inválido.' }, { status: 400 })
+  }
   if (tier !== 'lite' && tier !== 'pro') {
     return NextResponse.json({ error: 'Tier inválido.' }, { status: 400 })
   }
 
+  // Solo relaciones ACTIVAS: una invitación pendiente, rechazada o un
+  // paciente desvinculado no autoriza a modificar su perfil.
   const { data: rel } = await supabase
     .from('practitioner_patients')
     .select('id')
     .eq('practitioner_id', prac.id)
     .eq('patient_id', patient_id)
+    .eq('status', 'active')
     .maybeSingle()
   if (!rel) {
     return NextResponse.json({ error: 'Paciente no encontrado.' }, { status: 404 })

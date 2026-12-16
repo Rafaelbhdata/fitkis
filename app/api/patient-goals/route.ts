@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { getAuthedUser } from '@/lib/api-auth'
+import { isUuid } from '@/lib/coach/validation'
 
 const adminSupabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -29,12 +30,28 @@ export async function POST(request: Request) {
   if (!patient_id) {
     return NextResponse.json({ error: 'Falta patient_id.' }, { status: 400 })
   }
+  if (!isUuid(patient_id)) {
+    return NextResponse.json({ error: 'patient_id inválido.' }, { status: 400 })
+  }
+  const GOAL_TYPES = ['bajar_grasa', 'ganar_musculo', 'mantenimiento', 'rendimiento']
+  if (goal_type != null && !GOAL_TYPES.includes(goal_type)) {
+    return NextResponse.json({ error: 'Tipo de objetivo inválido.' }, { status: 400 })
+  }
+  const numericGoals = { goal_weight_kg, goal_bmi, goal_body_fat_pct, goal_muscle_kg, goal_fat_mass_kg }
+  for (const [field, value] of Object.entries(numericGoals)) {
+    if (value != null && (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 500)) {
+      return NextResponse.json({ error: `Valor inválido en ${field}.` }, { status: 400 })
+    }
+  }
 
+  // Solo relaciones ACTIVAS: una invitación pendiente, rechazada o un
+  // paciente desvinculado no autoriza a modificar su perfil.
   const { data: rel } = await supabase
     .from('practitioner_patients')
     .select('id')
     .eq('practitioner_id', prac.id)
     .eq('patient_id', patient_id)
+    .eq('status', 'active')
     .maybeSingle()
   if (!rel) {
     return NextResponse.json({ error: 'Paciente no encontrado.' }, { status: 404 })
